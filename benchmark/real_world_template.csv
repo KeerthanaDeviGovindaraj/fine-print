@@ -1,0 +1,2 @@
+claim_id,slice,split,claim_text,source_type,source_url,date_collected,topic,gold_verdict,gold_patterns,gold_evidence_ids,labeler_notes,license
+rw-0001,real_world,dev,"Example: Ashwagandha boosts testosterone by 40%",social_post,,2026-11-30,supplements,,,,,n/a (paraphrased claim)
