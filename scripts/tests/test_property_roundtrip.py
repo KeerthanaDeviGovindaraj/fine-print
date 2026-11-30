@@ -24,7 +24,8 @@ _text = st.text(alphabet=st.characters(blacklist_categories=("Cs",)))
 _opt_text = st.none() | _text
 _amount = st.none() | st.floats(min_value=0, allow_nan=False, allow_infinity=False)
 
-_claims = st.builds(ClaimRecord, _text, _text, _text, _text, _text)
+_label_source = st.sampled_from(["verbatim", "derived"])
+_claims = st.builds(ClaimRecord, _text, _text, _text, _text, _text, _label_source)
 _fact_checks = st.builds(FactCheckRecord, _text, _text, _text, _text, _text)
 _ingredients = st.builds(LabelIngredientRecord, _text, _text, _amount, _opt_text)
 _reddit = st.builds(RedditPostRecord, _text, _text, _text, _text)
@@ -32,7 +33,16 @@ _manifest = st.builds(
     LicenseManifestEntry, _text, _text, _text, st.booleans(), _opt_text, _opt_text, _opt_text
 )
 _candidates = st.builds(
-    CandidateRecord, _text, _text, _text, _text, _text, _text, _text, st.booleans()
+    CandidateRecord,
+    _text,
+    _text,
+    _text,
+    _text,
+    _text,
+    _label_source,
+    _text,
+    _text,
+    st.booleans(),
 )
 
 _records = st.one_of(_claims, _fact_checks, _ingredients, _reddit, _manifest, _candidates)

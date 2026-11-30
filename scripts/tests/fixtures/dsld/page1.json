@@ -1,0 +1,7 @@
+{
+  "hits": [
+    {"_id": "900101", "_source": {"fullName": "Synthetic Zinc A"}},
+    {"_id": "900102", "_source": {"fullName": "Synthetic Zinc B"}}
+  ],
+  "stats": {"count": 3}
+}

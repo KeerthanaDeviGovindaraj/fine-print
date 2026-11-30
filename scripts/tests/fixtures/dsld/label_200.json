@@ -1,0 +1,22 @@
+{
+  "900001": {
+    "id": 900001,
+    "fullName": "Synthetic Vitamin D3 2000 IU",
+    "ingredientRows": [
+      {
+        "name": "Vitamin D3",
+        "quantity": [{"quantity": 50, "unit": "mcg"}],
+        "nestedRows": [
+          {"name": "Cholecalciferol", "quantity": [{"quantity": null, "unit": null}], "nestedRows": []}
+        ]
+      }
+    ]
+  },
+  "900002": {
+    "id": 900002,
+    "fullName": "Synthetic Magnesium Complex",
+    "ingredientRows": [
+      {"name": "Magnesium", "quantity": [{"quantity": 200, "unit": "mg"}], "nestedRows": []}
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+id,evidence,claim,label,topic_ip,question
+4,Synthetic evidence D.,Synthetic claim four.,SUPPORTS,2,Is it true?
+5,Synthetic evidence E.,Synthetic claim five., Refutes ,3,Is it true?
+6,Synthetic evidence F.,   ,Neutral,3,Is it true?

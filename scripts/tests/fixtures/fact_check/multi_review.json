@@ -1,0 +1,38 @@
+{
+  "claims": [
+    {
+      "text": "Synthetic claim alpha about a herbal tonic",
+      "claimant": "Synthetic Claimant Org",
+      "claimDate": "2024-01-10T00:00:00Z",
+      "claimReview": [
+        {
+          "publisher": {"name": "Publisher One", "site": "one.example"},
+          "url": "https://one.example/checks/alpha",
+          "title": "Article title one",
+          "textualRating": "False",
+          "languageCode": "en"
+        },
+        {
+          "publisher": {"name": "Publisher Two", "site": "two.example"},
+          "url": "https://two.example/checks/alpha",
+          "title": "Article title two",
+          "textualRating": "Mostly False",
+          "languageCode": "en"
+        }
+      ]
+    },
+    {
+      "text": "Synthetic claim beta about sleep aids",
+      "claimant": "Synthetic Claimant Org",
+      "claimReview": [
+        {
+          "publisher": {"name": "Publisher One", "site": "one.example"},
+          "url": "https://one.example/checks/beta",
+          "title": "Article title three",
+          "textualRating": "Misleading",
+          "languageCode": "en"
+        }
+      ]
+    }
+  ]
+}

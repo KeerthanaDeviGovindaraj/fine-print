@@ -1,0 +1,3 @@
+{"id": 4, "claim": "Synthetic claim with contradiction listed first.", "evidence": {"401": [{"sentences": [0], "label": "CONTRADICT"}], "402": [{"sentences": [4], "label": "SUPPORT"}]}, "cited_doc_ids": [401, 402]}
+{"id": 5, "claim": "Synthetic claim that is contradicted.", "evidence": {"501": [{"sentences": [2], "label": "CONTRADICT"}]}, "cited_doc_ids": [501]}
+{"id": 6, "claim": "   ", "evidence": {}, "cited_doc_ids": []}

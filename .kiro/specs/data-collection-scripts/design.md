@@ -4,7 +4,9 @@
 
 This feature adds a Python package, `scripts/collect/`, that builds Fine Print's evidence and benchmark corpus from official sources: three claim datasets (SciFact, PUBHEALTH, HealthVer), the Google Fact Check Tools API, the NIH DSLD API, and the Reddit Data API. A Sampler draws a reproducible 160-claim stratified candidate set for the benchmark's "dataset" slice (`benchmark/README.md`).
 
-All scripts share two cross-cutting components, a `RateLimiter` and a `RetryPolicy`, and a common idempotency and license-manifest mechanism so that re-running any script is safe and cheap. The Sampler is a separate, offline, read-only step: it never calls a network API, and it recomputes `topic`, `license` and `redistributable` at run time from two hand-maintained YAML files so that editing either file and re-running the Sampler changes the candidate set without re-collecting data.
+All scripts share two cross-cutting components, a `RateLimiter` and a `RetryPolicy`, and a common idempotency and license-manifest mechanism so that re-running any script is safe and cheap. The Sampler is a separate, offline, read-only step: it never calls a network API, and it recomputes `topic`, `license` and `redistributable`, and maps labels to verdict categories, at run time from three hand-maintained YAML files (`config/topics.yaml`, `config/licenses.yaml`, `config/verdicts.yaml`) so that editing any of them and re-running the Sampler changes the candidate set without re-collecting data.
+
+Each Claim_Record carries a `label_source` field. PUBHEALTH and HealthVer have a claim-level label that is copied verbatim (`label_source = "verbatim"`). SciFact has none, so its `original_label` is derived from the claim's evidence labels by the Evidence_Label_Rule (`label_source = "derived"`, see Dataset loaders). A dataset can have several Source_Files (HealthVer has three), and every loader accepts `--from-file` to use a manually downloaded copy instead of a download, for example for PUBHEALTH, whose Google Drive host often blocks scripted downloads.
 
 The design follows `.kiro/steering/tech.md`: Python 3.12, type hints everywhere, ruff for lint/format, pytest for tests with no network access in unit tests, timeouts/retries/rate limiting on every external call, deterministic IDs, and idempotent re-runs.
 
@@ -30,6 +32,7 @@ flowchart TD
 
     CFG1[config/licenses.yaml]
     CFG2[config/topics.yaml]
+    CFG3[config/verdicts.yaml]
     ENV[.env / environment variables]
 
     DL1 & DL2 & DL3 & FC & DC & RC --> HC
@@ -46,11 +49,14 @@ flowchart TD
     SM --> RAW
     SM --> CFG1
     SM --> CFG2
+    SM --> CFG3
     SM --> TT
     SM --> CAND[(data/raw/candidate_set.jsonl<br/>+ summary file)]
 ```
 
 Each collection script (dataset loaders, `FactCheckClient`, `DsldClient`, `RedditClient`) is a standalone CLI entry point under `scripts/collect/`, invoked independently (e.g. `python -m collect.scifact`, run with `scripts/` as the working directory or after `pip install -e "scripts[dev]"`). The Sampler (`python -m collect.sampler`) runs after some or all collection scripts have produced output and never performs network I/O.
+
+**Data flow**: the collection scripts read `config/licenses.yaml` (never `topics.yaml` or `verdicts.yaml`) and write raw records and the License_Manifest to `data/raw/`. The Sampler reads those raw files plus all three config files (`licenses.yaml` for `license`/`redistributable`, `topics.yaml` for `topic`, `verdicts.yaml` for verdict categories and Stratum weights) and writes `candidate_set.jsonl` and the summary file. Because the Sampler recomputes everything derived from the config files, editing a config file and re-running the Sampler is enough to change the candidate set.
 
 ## Packaging and Layout
 
@@ -67,7 +73,7 @@ scripts/
     common/
       __init__.py
       http.py  rate_limiter.py  retry.py  env.py  hosts.py
-      license_config.py  topic_config.py  topic_tagger.py
+      license_config.py  topic_config.py  topic_tagger.py  verdict_config.py
       storage.py  license_manifest.py  ids.py  records.py  dataset_loader.py
   tests/
     conftest.py             # network guard, Hypothesis profile, shared fixtures
@@ -75,6 +81,7 @@ scripts/
     test_*.py
 config/licenses.yaml        # repository root, hand-maintained
 config/topics.yaml          # repository root, hand-maintained
+config/verdicts.yaml        # repository root, hand-maintained, read only by the Sampler
 data/raw/                   # repository root, gitignored
 ```
 
@@ -151,6 +158,7 @@ The ruff settings follow `.kiro/steering/tech.md` (ruff for linting and formatti
 - **`retry.py` — `RetryPolicy`**: given a callable that performs one HTTP attempt, retries on timeout, connection error, or status 429/500–599, using exponential backoff (initial delay 1s, multiplier 2, cap 60s, 1–10 attempts, default 5). Honors a `Retry-After` header by waiting `max(backoff_delay, retry_after)`, capped at 300s; if `Retry-After` exceeds 300s the request is treated as failed without further retries. Any 4xx other than 429 fails immediately without retrying. Returns a `RetryOutcome` (success response, or failure with last status/error).
 - **`license_config.py` — `load_license_config(path) -> dict[str, LicenseEntry]`**: parses `config/licenses.yaml`; `LicenseEntry` has `license: str` (non-empty) and `redistributable: bool`. `require(source_name)` raises `LicenseConfigError` (caught at the CLI boundary to produce a non-zero exit and a message naming the source) if the entry is missing or malformed.
 - **`topic_config.py` — `load_topic_config(path) -> TopicConfig`**: parses `config/topics.yaml` into an ordered list of `(topic, keywords)` for the four in-scope topics, validating: all four topics present exactly once, no unknown topic names, 1–200 keywords per topic, each keyword 1–100 chars after trim. Raises `TopicConfigError` naming the file and the problem. Only `sampler.py` (via `TopicTagger`) imports this module; the dataset loaders, `FactCheckClient`, `DsldClient` and `RedditClient` never import it, satisfying Requirement 3.8.
+- **`verdict_config.py` — `load_verdict_config(path) -> VerdictConfig`**: parses `config/verdicts.yaml` (shape under Data Models). `VerdictConfig` holds the ordered `categories`, a normalized-label-to-category lookup, and the `weights` mapping. `normalize_label(raw)` lowercases, replaces each underscore with a space, collapses whitespace runs to one space and trims, so `NOT_ENOUGH_INFO`, `not enough info` and `  Not_Enough   Info ` all give `not enough info`. `category_for(raw) -> str | None` returns the category or `None` for an unmapped label, which the Sampler excludes and counts in the summary. `weight_for(source_dataset, category)` returns the configured weight or 1. Validation raises `VerdictConfigError` naming the file and the problem for: missing file, unparseable file, repeated category, a category in `labels` or `weights` that is absent from `categories`, one normalized label mapped to two categories, and a weight that is not a positive number. Only `sampler.py` imports this module; the collection scripts never read `verdicts.yaml`.
 - **`storage.py` — `JsonlStore`**: idempotent append-only JSONL writer/reader for one output file.
   - `load_existing_keys(path, key_fn) -> set[str]`: reads existing lines, parses each as JSON, computes its key, and returns the set of keys; a line that fails to parse is logged with its 1-based line number, excluded from the key set, and left untouched in the file.
   - `append_if_new(path, record, key) -> bool`: returns `False` (no write) if `key` is already known (from the initial load or a prior call in this run); otherwise appends `json.dumps(record) + "\n"` and returns `True`.
@@ -162,16 +170,43 @@ The ruff settings follow `.kiro/steering/tech.md` (ruff for linting and formatti
 
 ### Dataset loaders (`scripts/collect/scifact.py`, `pubhealth.py`, `healthver.py`)
 
-Each loader shares a `BaseDatasetLoader` (in `common/dataset_loader.py`) parameterized by: dataset name, primary URL, ordered mirror URLs, a per-dataset `parse(raw_bytes) -> Iterable[NativeRow]`, and a per-dataset `native_id(row) -> str` plus `claim_text(row)` / `original_label(row)` extractors.
+Each loader shares a `BaseDatasetLoader` (in `common/dataset_loader.py`) parameterized by: dataset name, an ordered list of `SourceFile(name, primary_url, mirrors)`, a constant `label_source` (`"verbatim"` or `"derived"`), a per-dataset `parse(source_file_name, raw_bytes) -> Iterable[NativeRow]`, and a per-dataset `native_id(row) -> str` plus `claim_text(row)` / `original_label(row)` extractors.
+
+Source files per dataset:
+
+| Dataset | Source files | `label_source` | Output file |
+|---|---|---|---|
+| SciFact | `claims_train.jsonl`, `claims_dev.jsonl` (the test claim file is not used because its labels are withheld) | `derived` | `scifact.jsonl` |
+| PUBHEALTH | one file, name from configuration | `verbatim` | `pubhealth.jsonl` |
+| HealthVer | `healthver_train.csv`, `healthver_dev.csv`, `healthver_test.csv` from the official repository, each with its own mirrors | `verbatim` | `healthver.jsonl` |
+
+**SciFact derived-label rule (Evidence_Label_Rule).** A SciFact claim has no claim-level label, only an `evidence` object that maps each cited document to a list of evidence entries, each with a `label` of `SUPPORT` or `CONTRADICT`. The loader collects the distinct `label` values over all entries of all cited documents (the Evidence_Label_Set) and sets `original_label` as follows:
+
+| Evidence_Label_Set | `original_label` |
+|---|---|
+| empty (no evidence) | `NOT_ENOUGH_INFO` |
+| exactly one value | that value (`SUPPORT` or `CONTRADICT`) |
+| both values | the two values sorted alphabetically and joined with a comma and no space: `CONTRADICT,SUPPORT` |
+
+Claims with empty evidence are kept (they are not skipped rows). The rule is a pure function `derive_scifact_label(evidence) -> str` in `scifact.py` so that it can be tested directly. For PUBHEALTH and HealthVer, `original_label` is the dataset's label string copied byte-for-byte. The loaders do not filter by label; PUBHEALTH rows whose label is outside `true`, `false`, `mixture` and `unproven` are kept, and the PUBHEALTH loader logs a sorted label-to-count mapping of them at the end of the run through the base class `log_run_summary` hook. The Sampler later maps these raw strings, including `NOT_ENOUGH_INFO` and `CONTRADICT,SUPPORT`, to verdict categories through `config/verdicts.yaml`.
+
+**CLI.** Every loader accepts `--config-dir`, `--output-dir` and `--from-file PATH`. `--from-file` is repeatable. Each path is matched to a `SourceFile` by the file name of the path (for example `healthver_dev.csv`).
 
 `BaseDatasetLoader.run()`:
-1. `license_config.require(dataset_name)` — exit before any request if missing/invalid (Req 1.8).
-2. Validate configured mirror hosts against `ALLOWED_MIRROR_HOSTS` (Req 1.13/1.14) before any request.
-3. Download primary URL through `HttpClient`; on failure (per `RetryPolicy`), try each mirror in order; if all fail, log and exit non-zero (Req 1.12).
-4. `parse()` the bytes; on parse failure, log the file name and error, write nothing, exit non-zero (Req 1.9).
-5. For each row: skip and count if `claim_text` is missing/null/whitespace-only (Req 1.10); else build a `ClaimRecord(claim_id=derive_claim_id(dataset_name, native_id(row)), claim_text=..., source_dataset=dataset_name, source_url=url_used, original_label=original_label(row))` and `JsonlStore.append_if_new`.
-6. Append a `LicenseManifest` entry for the downloaded file (checksum, URL used, timestamp).
-7. Log skipped-row count per dataset at the end.
+1. `license_config.require(dataset_name)` — exit before any request and before reading any local file if missing/invalid (Req 1.8).
+2. Validate configured mirror hosts of every Source_File against `ALLOWED_MIRROR_HOSTS` (Req 1.13/1.14) before any request.
+3. Resolve `--from-file` arguments: every path's file name must match a configured Source_File (else exit non-zero naming the path, Req 1.32), and either no Source_File or every Source_File must have a local path (else exit non-zero naming the unmatched Source_Files, Req 1.31). Downloaded and local files are never mixed.
+4. Obtain the bytes of every Source_File:
+   - With `--from-file`: read the Local_File (exit non-zero naming the path if it is missing or unreadable, Req 1.29). No request is sent. The URL recorded for the file is its original primary URL.
+   - Otherwise: download the primary URL through `HttpClient`; on failure (per `RetryPolicy`), try each mirror of that Source_File in order. The URL actually used is recorded for the file.
+   - If any Source_File fails on all sources, log the dataset, the Source_File and the last failure reason, write nothing and exit non-zero (Req 1.12).
+   - Compute the SHA-256 checksum from the bytes and take a UTC timestamp for each Source_File.
+5. `parse()` every Source_File with the same parser regardless of origin; on parse failure, log the file name and error, write nothing, exit non-zero (Req 1.9, 1.24).
+6. Only now write: for each row, skip and count if `claim_text` is missing/null/whitespace-only (Req 1.10; SciFact claims with empty evidence are not skipped, Req 1.20); else build a `ClaimRecord(claim_id=derive_claim_id(dataset_name, native_id(row)), claim_text=..., source_dataset=dataset_name, source_url=url_recorded_for_the_file, original_label=original_label(row), label_source=label_source)` and `JsonlStore.append_if_new`. All Source_Files of a dataset write to the same output file.
+7. Append one `LicenseManifest` entry per Source_File (file name, URL recorded for the file, license, `redistributable`, SHA-256, timestamp).
+8. Log the skipped-row count per dataset at the end.
+
+Because `claim_id` is derived only from the dataset name and the native claim id, a claim has the same `claim_id` whether its file came from the primary URL, a Mirror or `--from-file`.
 
 `derive_claim_id(dataset_name, native_id)` = `f"{dataset_name}:{sha256(native_id.encode()).hexdigest()}"` — deterministic, collision-free for distinct native ids, independent of which URL supplied the row (Req 1.5).
 
@@ -211,15 +246,19 @@ Each loader shares a `BaseDatasetLoader` (in `common/dataset_loader.py`) paramet
 
 ### Sampler (`scripts/collect/sampler.py`)
 
-1. `topic_config.load_topic_config` and `license_config.load_license_config`; malformed/missing configs exit non-zero before any output is written (Req 3.7, 10.18).
-2. Read every `*.jsonl` claim/fact-check output file in `data/raw/` (skipping `license_manifest.jsonl` and any Reddit output); for each line, parse as JSON (invalid lines counted as invalid and excluded) and require non-empty `claim_text` and `source_dataset` (else counted invalid and excluded).
-3. Map `FactCheckRecord`s to the `ClaimRecord` shape: `source_dataset="fact_check_api"`, `claim_id=sha256(claim_text|publisher|url)`, `original_label=verdict`, `source_url=url`.
-4. For every remaining record, require a valid `License_Config` entry for its `source_dataset` (else exit non-zero naming the dataset, Req 10.18); map `original_label`/`verdict` to a configured verdict category (unmapped records excluded and counted, Req 10.4).
+The Sampler is the only component that reads `config/verdicts.yaml`. Its behaviour for unmapped labels is to exclude the record and count it in the summary; its validation errors (missing, unparseable or inconsistent file) exit non-zero before anything is written, like `topics.yaml` and `licenses.yaml`.
+
+`sampler.py` is a module of functions, not a class. It exposes `sample(records, topic_config, license_config, verdict_config, seed) -> SampleResult` (pure, in-memory: steps 3 to 9 below), `run(raw_dir, config_dir, output_dir, seed) -> int` (file I/O around `sample`, returns the exit status), `main(argv=None) -> int` (CLI), and the module-level helper `_allocate_strata(sizes: Mapping[Stratum, int], weights: Mapping[Stratum, float], total: int = 160) -> tuple[dict[Stratum, int], int]`, which returns the per-Stratum allocation and the shortfall (0 when at least `total` records are available).
+
+1. `topic_config.load_topic_config`, `license_config.load_license_config` and `verdict_config.load_verdict_config`; malformed/missing configs exit non-zero before any output is written (Req 3.7, 10.18, 10.21).
+2. Read every `*.jsonl` claim/fact-check output file in `data/raw/` (skipping `license_manifest.jsonl` and any Reddit output); for each line, parse as JSON (invalid lines counted as invalid and excluded) and require non-empty `claim_text` and `source_dataset`, and for Claim_Records a non-empty `label_source` (else counted invalid and excluded).
+3. Map `FactCheckRecord`s to the `ClaimRecord` shape: `source_dataset="fact_check_api"`, `claim_id=sha256(claim_text|publisher|url)`, `original_label=verdict`, `label_source="verbatim"`, `source_url=url`. The stored Fact_Check_Records themselves are unchanged and have no `label_source`.
+4. For every remaining record, require a valid `License_Config` entry for its `source_dataset` (else exit non-zero naming the dataset, Req 10.18); map `original_label`/`verdict` to a verdict category with `VerdictConfig.category_for` (normalization ignores case, surrounding and repeated whitespace and underscores). Unmapped records are excluded and counted in the summary (Req 10.4).
 5. Tag each record's `claim_text` with `TopicTagger`; drop `out_of_scope` records (counted separately, not toward the shortfall check).
 6. Deduplicate by normalized `claim_text` (lowercase, collapse whitespace, trim), keeping the first occurrence in input order, after steps 4–5.
 7. Group the rest into Strata (`source_dataset`, verdict category). If the in-scope, deduplicated total is below 160, write all of them, write the summary, exit non-zero stating the shortfall (Req 10.12).
-8. Otherwise allocate 160 across Strata by configured weights (default equal) using largest-remainder rounding; redistribute shortfalls from undersized Strata proportionally across the rest until filled or exhausted (Req 10.11); draw using the configured random seed (default 42) with a seeded PRNG so repeat runs on the same input/config/seed are byte-identical and order-stable.
-9. For each selected record, attach `topic` (from step 5), and `license`/`redistributable` looked up fresh from the loaded `License_Config` by `source_dataset`.
+8. Otherwise call `_allocate_strata` to allocate 160 across Strata by the `weights` of the Verdict_Config (key `<source_dataset>/<category>`, default 1, so equal) using largest-remainder rounding; redistribute shortfalls from undersized Strata proportionally across the rest until filled or exhausted (Req 10.11); draw using the configured random seed (default 42) with a seeded PRNG so repeat runs on the same input/config/seed are byte-identical and order-stable.
+9. For each selected record, keep `label_source` (copied from the Claim_Record or `"verbatim"` for fact-check records), attach `topic` (from step 5), and `license`/`redistributable` looked up fresh from the loaded `License_Config` by `source_dataset`.
 10. Write `data/raw/candidate_set.jsonl` and a summary file (per-stratum counts including zeros, per-topic counts including zeros, total, excluded out-of-scope count, excluded invalid count, and per-`source_dataset` license/redistributable used).
 
 ## Data Models
@@ -230,11 +269,12 @@ class ClaimRecord:
     claim_id: str
     claim_text: str
     source_dataset: str        # scifact | pubhealth | healthver | fact_check_api
-    source_url: str
-    original_label: str
+    source_url: str            # URL actually used (original primary URL with --from-file)
+    original_label: str        # verbatim dataset label, or derived for SciFact
+    label_source: str          # "verbatim" (PUBHEALTH, HealthVer) | "derived" (SciFact)
 
 @dataclass(frozen=True)
-class FactCheckRecord:
+class FactCheckRecord:      # unchanged: carries `verdict` verbatim, no label_source
     claim_text: str
     verdict: str
     publisher: str
@@ -272,6 +312,7 @@ class CandidateRecord:              # ClaimRecord fields + the following
     source_dataset: str
     source_url: str
     original_label: str
+    label_source: str               # copied from the ClaimRecord; "verbatim" for fact_check_api
     topic: str                      # supplements | nutrition | sleep | exercise
     license: str
     redistributable: bool
@@ -299,6 +340,24 @@ topics:
   - name: exercise
     keywords: ["exercise", "workout"]
 ```
+
+`config/verdicts.yaml` (new, hand-maintained, read only by the Sampler) shape:
+```yaml
+categories: [supported, refuted, mixed, unproven]   # unique names
+labels:                                             # category -> raw label strings
+  supported: ["SUPPORT", "true", "supported"]
+  refuted: ["CONTRADICT", "false", "refuted"]
+  mixed: ["CONTRADICT,SUPPORT", "mixture"]
+  unproven: ["NOT_ENOUGH_INFO", "unproven"]
+weights:                                            # optional; default 1 (equal weights)
+  scifact/supported: 2
+```
+
+- Label matching ignores case, surrounding and repeated whitespace, and underscores (underscores are treated as spaces), so `NOT_ENOUGH_INFO` and `not enough info` are the same label.
+- `weights` keys have the form `<source_dataset>/<category>` and values are positive numbers. A Stratum without an entry has weight 1.
+- A raw label that matches no entry is unmapped: the record is excluded and counted in the summary file.
+- Errors that make the Sampler exit non-zero before writing anything: missing or unparseable file, repeated category, a category in `labels` or `weights` that is absent from `categories`, a normalized label mapped to two categories, a weight that is not a positive number.
+- The collection scripts never read this file, so an invalid `verdicts.yaml` does not affect them.
 
 ## Correctness Properties
 
@@ -383,8 +442,8 @@ For any valid Topic_Config and any `claim_text`, the Topic_Tagger returns exactl
 | 3. Idempotent rerun | `JsonlStore.load_existing_keys` / `append_if_new` |
 | 4. Forbidden fields are never written | the record builders of each client plus `RedditClient._scrub_mentions`, using a shared `assert_no_forbidden_fields` helper |
 | 5. Retry schedule bounds | `RetryPolicy.send` with a fake transport and fake clock |
-| 6. Sampler determinism | `Sampler.run` on an in-memory corpus, comparing output bytes |
-| 7. Allocation sums to 160 or reports shortfall | `Sampler._allocate_strata` |
+| 6. Sampler determinism | `sampler.sample` (and `sampler.run` for the written bytes) on an in-memory corpus, comparing output bytes |
+| 7. Allocation sums to 160 or reports shortfall | the module-level function `sampler._allocate_strata(sizes, weights, total=160)` |
 | 8. Topic matching | `TopicTagger.tag` and the keyword regex builder |
 
 ### Example and integration tests
@@ -393,15 +452,24 @@ Each test below uses recorded fixtures or small in-memory inputs and no network.
 
 | Test | Fixture / input | Covers |
 |---|---|---|
-| `test_<dataset>_loader_writes_records` (one per SciFact, PUBHEALTH, HealthVer) | `fixtures/<dataset>/sample.*` | 1.1, 1.3, 1.4, 1.15, 12.3, 12.18 |
-| `test_loader_original_label_verbatim` (was property) | dataset fixture with labels that have mixed case, padding and non-ASCII characters | 1.6 |
+| `test_<dataset>_loader_writes_records` (one per SciFact, PUBHEALTH, HealthVer) | `fixtures/<dataset>/sample.*` (SciFact: train and dev claim files; HealthVer: train, dev and test files) | 1.1, 1.3, 1.4, 1.15, 1.22, 1.23, 12.3, 12.18 |
+| `test_loader_original_label_verbatim` (was property) | PUBHEALTH and HealthVer fixtures with labels that have mixed case, padding and non-ASCII characters | 1.6, 1.22, 12.22 |
+| `test_scifact_derived_label_examples` | `fixtures/scifact/sample.*` with empty evidence, one label (also across several cited documents), both labels in either order | 1.17, 1.18, 1.19, 1.20, 1.22, 12.21 |
+| `test_derive_scifact_label` | direct calls of `derive_scifact_label` on evidence dictionaries | 1.17, 1.18, 1.19, 12.21 |
+| `test_scifact_skips_test_claims` | request history shows no test claim file requested | 1.21, 12.21 |
+| `test_healthver_three_splits_one_output_three_manifest_entries` | `fixtures/healthver/healthver_{train,dev,test}.csv` | 1.3, 1.7, 1.23, 12.23 |
+| `test_healthver_one_file_fails_writes_nothing` | one file fails on the primary URL and all mirrors | 1.12, 1.24, 12.23 |
+| `test_<dataset>_from_file_no_requests` (one per dataset) | recorded file passed with `--from-file`, socket guard active | 1.25, 1.26, 12.24 |
+| `test_from_file_source_url_manifest_and_claim_id` | local file versus the same bytes served by a Fixture download | 1.5, 1.27, 1.28, 12.24 |
+| `test_from_file_license_checked_first_and_missing_file` | `licenses.yaml` without the entry, then a nonexistent path | 1.8, 1.29, 12.24 |
+| `test_healthver_from_file_matching` | three files by name, only some files, an unknown file name | 1.30, 1.31, 1.32, 12.25 |
 | `test_loader_skips_blank_claim_rows` (was property) | dataset fixture with missing, null and whitespace-only claim text | 1.10 |
 | `test_loader_unparseable_file_exits_nonzero` | `fixtures/<dataset>/corrupt.*` | 1.9 |
 | `test_loader_mirror_fallback` | primary URL returns 503 on every attempt, first mirror returns 200 | 1.2, 1.12, 1.15, 1.7, 12.14 |
 | `test_loader_all_sources_fail` | primary and all mirrors fail | 1.12, 7.4 |
 | `test_loader_manifest_entry` | any dataset fixture | 1.7, 11.6, 12.13 |
 | `test_loader_rejects_disallowed_mirror_host` (was property) | licenses and dataset config with mirror on `example.org`, plus one example for each allowed host | 1.13, 1.14, 11.5, 11.7, 12.14 |
-| `test_loader_ignores_topic_config` | invalid or missing `topics.yaml` | 1.16, 3.8, 12.20 |
+| `test_loader_ignores_topic_and_verdict_config` | invalid or missing `topics.yaml` and `verdicts.yaml` | 1.16, 3.8, 10.23, 12.20, 12.26 |
 | `test_fact_check_maps_reviews` (was property) | `fixtures/fact_check/multi_review.json`, with reviews each missing one required field | 2.4, 2.5, 2.7, 2.10, 12.3, 12.18 |
 | `test_fact_check_omits_claimant_and_article_text` | `fixtures/fact_check/with_claimant.json` | 2.5, 2.6, 11.1, 11.4 |
 | `test_fact_check_paging_and_language_code` | `fixtures/fact_check/page1.json`, `page2.json` | 2.3, 2.12, 12.15 |
@@ -440,6 +508,11 @@ Each test below uses recorded fixtures or small in-memory inputs and no network.
 | `test_gitignore_covers_raw_dir` | repository `.gitignore`, checked with `git check-ignore` | 9.4 |
 | `test_sampler_writes_160_with_fields` | in-memory corpus of at least 160 in-scope records | 10.1, 10.5, 10.7, 10.8, 10.16, 12.3 |
 | `test_sampler_strata_and_unmapped_verdicts` | corpus with unmapped labels | 10.3, 10.4 |
+| `test_verdict_config_validation` | invalid `verdicts.yaml` variants (missing, unparseable, repeated category, unknown category in `labels` or `weights`, label in two categories, weight 0, negative weight, non-numeric weight) | 10.19, 10.21, 12.26 |
+| `test_verdict_label_mapping_examples` | `NOT_ENOUGH_INFO`, `not enough info`, `  Not_Enough   Info `, `CONTRADICT,SUPPORT`, an unmapped label | 10.4, 10.20, 12.27 |
+| `test_sampler_weights_from_verdict_config` | `weights` entries and the default weight of 1 | 10.2, 10.19 |
+| `test_sampler_carries_label_source` | corpus with SciFact, PUBHEALTH, HealthVer and fact-check records | 10.5, 10.16, 12.28 |
+| `test_sampler_recomputes_from_edited_verdicts` | same raw files, two `verdicts.yaml` versions, socket guard active | 10.22, 12.28 |
 | `test_sampler_dedup_first_occurrence` (was property) | records differing only by case and whitespace | 10.9 |
 | `test_sampler_includes_non_redistributable` | licenses with `redistributable: false` | 10.10 |
 | `test_sampler_shortfall_exit` | corpus with fewer than 160 in-scope records plus out-of-scope records | 10.12, 12.12 |
@@ -454,7 +527,7 @@ Each test below uses recorded fixtures or small in-memory inputs and no network.
 | `test_license_missing_for_each_source` | `licenses.yaml` without the entry, one test per loader and client; assert exit code, named source, 0 requests, 0 records; then with the entry present, assert the manifest values | 1.8, 2.13, 4.10, 5.20, 11.8, 12.13 |
 | `test_blocked_host_reported_and_run_continues` | a request to a host not configured for the source | 11.5, 11.7 |
 | `test_no_identity_or_media_fields_in_outputs` | outputs of all clients on their fixtures | 11.1, 11.2, 11.3, 11.4 |
-| `test_exact_field_sets` | output of each Dataset_Loader and the Fact_Check_Client | 1.4, 2.4, 11.3, 12.18 |
+| `test_exact_field_sets` | output of each Dataset_Loader (six Claim_Record fields including `label_source`) and the Fact_Check_Client (five fields, unchanged) | 1.4, 2.4, 11.3, 12.18 |
 | `test_fixture_hygiene` | static scan of every file in `scripts/tests/fixtures/` | 12.8 |
 | `test_network_guard_blocks_connections` | a test that opens a socket and expects the guard error naming the host | 12.1, 12.2 |
 

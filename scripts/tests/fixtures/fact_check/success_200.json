@@ -1,0 +1,32 @@
+{
+  "claims": [
+    {
+      "text": "Vitamin Z cures every known cold within a day",
+      "claimant": "Example Wellness Blog",
+      "claimDate": "2024-03-01T00:00:00Z",
+      "claimReview": [
+        {
+          "publisher": {"name": "Example Fact Checkers", "site": "factcheck.example"},
+          "url": "https://factcheck.example/reviews/vitamin-z-cold",
+          "title": "No, Vitamin Z does not cure colds",
+          "textualRating": "False",
+          "languageCode": "en"
+        }
+      ]
+    },
+    {
+      "text": "A nightly herbal detox tea resets your sleep cycle",
+      "claimant": "Example Tea Company",
+      "claimDate": "2024-04-15T00:00:00Z",
+      "claimReview": [
+        {
+          "publisher": {"name": "Sample Health Review", "site": "healthreview.example"},
+          "url": "https://healthreview.example/checks/detox-tea-sleep",
+          "title": "Detox tea and sleep: no evidence",
+          "textualRating": "Misleading",
+          "languageCode": "en"
+        }
+      ]
+    }
+  ]
+}

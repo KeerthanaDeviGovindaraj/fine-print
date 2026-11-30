@@ -11,6 +11,21 @@ About 200 health claims labeled with a verdict, misleading pattern and supportin
 
 ~30 claims are intentionally unanswerable from the corpus, to test "Can't assess".
 
+## Derived labels in the dataset slice
+
+Candidate claims keep their source's `original_label` and a `label_source` field. `label_source` is `verbatim` when `original_label` is the dataset's own claim-level label (PUBHEALTH, HealthVer, and fact-check verdicts), and `derived` when the collection scripts computed it. Only SciFact labels are derived, because SciFact has no claim-level label.
+
+SciFact rule: collect the distinct `label` values over all evidence entries of all cited documents of the claim.
+
+| Evidence labels | `original_label` |
+|---|---|
+| none (empty evidence) | `NOT_ENOUGH_INFO` |
+| only `SUPPORT` | `SUPPORT` |
+| only `CONTRADICT` | `CONTRADICT` |
+| both | `CONTRADICT,SUPPORT` (sorted alphabetically, joined with a comma) |
+
+SciFact train and dev claims are used. Test claims are skipped because their labels are withheld. Claims without evidence are kept. Treat derived labels as a starting hint, not as a gold verdict; set `gold_verdict` yourself.
+
 ## Splits
 
 `dev` for tuning, `test` held out and never tuned on. Split is stratified by slice and verdict.

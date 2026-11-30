@@ -1,0 +1,3 @@
+{"id": 1, "claim": "Synthetic claim with no evidence.", "evidence": {}, "cited_doc_ids": [101]}
+{"id": 2, "claim": "Synthetic claim supported by two documents.", "evidence": {"201": [{"sentences": [0], "label": "SUPPORT"}], "202": [{"sentences": [3], "label": "SUPPORT"}, {"sentences": [5], "label": "SUPPORT"}]}, "cited_doc_ids": [201, 202]}
+{"id": 3, "claim": "Synthetic claim with support listed first.", "evidence": {"301": [{"sentences": [1], "label": "SUPPORT"}], "302": [{"sentences": [2], "label": "CONTRADICT"}]}, "cited_doc_ids": [301, 302]}

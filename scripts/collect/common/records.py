@@ -14,6 +14,7 @@ class ClaimRecord:
     source_dataset: str  # scifact | pubhealth | healthver | fact_check_api
     source_url: str
     original_label: str
+    label_source: str  # "verbatim" | "derived"
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class CandidateRecord:
     source_dataset: str
     source_url: str
     original_label: str
+    label_source: str  # "verbatim" | "derived"
     topic: str  # supplements | nutrition | sleep | exercise
     license: str
     redistributable: bool

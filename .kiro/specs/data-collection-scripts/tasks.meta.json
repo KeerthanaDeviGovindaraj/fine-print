@@ -1,5 +1,10 @@
 {
-  "pbtResults": {},
+  "pbtResults": {
+    "10.3 Write property test for Sampler determinism": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078162473
+    }
+  },
   "executionHistory": {
     "1.1 Create the `scripts/` project skeleton and test harness": [
       {
@@ -277,6 +282,287 @@
         "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
         "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
         "timestamp": 1796077008600
+      }
+    ],
+    "6.1 Implement `common/dataset_loader.py` (`BaseDatasetLoader`)": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077630404
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077812693
+      },
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078762479
+      },
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078997138
+      }
+    ],
+    "7.1 Implement `fact_check.py`": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077630436
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077812667
+      }
+    ],
+    "8.1 Implement `dsld.py`": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077630490
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077812842
+      }
+    ],
+    "9.1 Implement `reddit.py`": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077631050
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077813801
+      }
+    ],
+    "10.1 Implement `sampler.py`": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077631770
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077814376
+      },
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078631059
+      },
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078761884
+      }
+    ],
+    "6.2 Implement `scifact.py`, `pubhealth.py` and `healthver.py`": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077818656
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078058897
+      },
+      {
+        "executionId": "7e7b7e6c-ec48-4525-a9a2-4c02de98d274",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079325513
+      },
+      {
+        "executionId": "7e7b7e6c-ec48-4525-a9a2-4c02de98d274",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079450639
+      }
+    ],
+    "7.3 Write Fact Check 429-then-200 test (required)": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077818691
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078058980
+      }
+    ],
+    "8.3 Write DSLD 429-then-200 test (required)": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077819674
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078058959
+      }
+    ],
+    "9.4 Write Reddit 429-then-200 test (required)": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077820664
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078059317
+      }
+    ],
+    "10.2 Write property test for allocation": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077821352
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078059946
+      }
+    ],
+    "6. Dataset loaders": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078059004
+      }
+    ],
+    "8. DSLD client": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078059030
+      }
+    ],
+    "7. Fact Check client": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078059069
+      }
+    ],
+    "9.3 Write property test for forbidden fields": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078062730
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078180331
+      }
+    ],
+    "9.5 Write Reddit username scrub test (required)": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078063643
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078180237
+      }
+    ],
+    "10.3 Write property test for Sampler determinism": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078064202
+      },
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078181337
+      }
+    ],
+    "9. Reddit client": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078180385
+      }
+    ],
+    "10. Sampler": [
+      {
+        "executionId": "122a6a72-4386-49f7-ab29-c255ecb60ef9",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796078181365
+      }
+    ],
+    "6.3 Write loader tests with recorded fixtures": [
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079003616
+      },
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079232317
+      }
+    ],
+    "7.2 Write Fact Check client tests": [
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079004611
+      },
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079232920
+      }
+    ],
+    "8.2 Write DSLD client tests": [
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079005649
+      },
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079233959
+      }
+    ],
+    "9.2 Write Reddit client tests": [
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079006649
+      },
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079234562
+      }
+    ],
+    "10.4 Write Sampler tests": [
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079007641
+      },
+      {
+        "executionId": "1a21cb5e-b4ec-4893-a344-8c5a572c7e84",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796079235564
       }
     ]
   }

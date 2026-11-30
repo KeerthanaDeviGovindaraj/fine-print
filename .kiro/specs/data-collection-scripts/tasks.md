@@ -17,6 +17,7 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
   - [x] 1.2 Add the hand-maintained config files and verify `.env.example` and `.gitignore`
     - Create `config/licenses.yaml` with entries for `scifact`, `pubhealth`, `healthver`, `fact_check_api`, `dsld` and `reddit`, shaped as in the design
     - Create `config/topics.yaml` with the four in-scope topics in priority order (`supplements`, `nutrition`, `sleep`, `exercise`) and starter keywords
+    - Create or confirm `config/verdicts.yaml` with `categories`, `labels` (including `NOT_ENOUGH_INFO` and `CONTRADICT,SUPPORT` for SciFact) and optional `weights`, shaped as in the design
     - Confirm `.env.example` lists `GOOGLE_FACT_CHECK_API_KEY`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` (empty values) and `REDDIT_USER_AGENT`, and has no `DSLD_API_KEY`; edit it only if something is missing
     - Confirm `.gitignore` ignores everything under `data/raw/` except `.gitkeep` (the existing `data/*` rule already does); edit it only if needed
     - _Requirements: 6.5, 9.4, 11.6, 3.2_
@@ -31,7 +32,7 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 
 - [x] 2. Record models, IDs and idempotent storage
   - [x] 2.1 Implement `common/records.py` and `common/ids.py`
-    - Frozen dataclasses `ClaimRecord`, `FactCheckRecord`, `LabelIngredientRecord`, `RedditPostRecord`, `LicenseManifestEntry`, `CandidateRecord`
+    - Frozen dataclasses `ClaimRecord` (including `label_source`), `FactCheckRecord`, `LabelIngredientRecord`, `RedditPostRecord`, `LicenseManifestEntry`, `CandidateRecord`
     - `to_json_line` / `from_json_line` helpers (UTF-8, one object per line, single trailing newline)
     - `derive_claim_id(dataset_name, native_id)` and the fact-check key `sha256(claim_text|publisher|url)`
     - _Requirements: 1.4, 1.5, 1.11, 4.8, 8.4, 9.1, 10.5_
@@ -110,98 +111,109 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 - [ ] 5. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 6. Dataset loaders
-  - [ ] 6.1 Implement `common/dataset_loader.py` (`BaseDatasetLoader`)
-    - Run order: license check, mirror host validation, primary download, mirror fallback, parse, row filtering with skipped-row count, `ClaimRecord` writing via `JsonlStore`, manifest entry (URL used, SHA-256, UTC timestamp), skipped-count log
-    - `source_url` set to the URL actually used; `original_label` copied verbatim; never imports `topic_config`
-    - CLI plumbing shared by all scripts (`--config-dir`, `--output-dir`, non-zero exit on typed errors)
-    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.12, 1.13, 1.14, 1.15, 1.16, 3.8, 9.5_
+- [x] 6. Dataset loaders
+  - [x] 6.1 Implement `common/dataset_loader.py` (`BaseDatasetLoader`)
+    - Parameterize the base class by an ordered list of `SourceFile(name, primary_url, mirrors)` per dataset, a constant `label_source` and a `parse(source_file_name, raw_bytes)` per dataset; all Source_Files of a dataset write to one output file
+    - Run order: license check (before any request and before reading any local file), mirror host validation for every Source_File, `--from-file` resolution (match by file name, error on unmatched Source_Files or unknown names, no mixing of downloaded and local files), obtain bytes for every Source_File (local read, or primary download with mirror fallback), SHA-256 and timestamp per file, parse every file, then write (all-or-nothing): row filtering with skipped-row count, `ClaimRecord` writing via `JsonlStore`, one manifest entry per Source_File, skipped-count log
+    - `source_url` set to the URL actually used, or to the original primary URL for a Local_File; manifest `url` follows the same rule and the checksum comes from the bytes read; `original_label` copied verbatim where the dataset has a claim-level label; `label_source` written on every record; never imports `topic_config` or `verdict_config`
+    - CLI plumbing shared by all scripts (`--config-dir`, `--output-dir`, repeatable `--from-file`, non-zero exit on typed errors)
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.12, 1.13, 1.14, 1.15, 1.16, 1.22, 1.24, 1.25, 1.26, 1.27, 1.28, 1.29, 1.30, 1.31, 1.32, 3.8, 9.5_
 
-  - [ ] 6.2 Implement `scifact.py`, `pubhealth.py` and `healthver.py`
-    - Per-dataset primary URL, ordered mirrors, `parse`, `native_id`, `claim_text`, `original_label`, and `main()` entry points matching `[project.scripts]`
-    - _Requirements: 1.1, 1.3, 1.4, 1.5, 1.15_
+  - [x] 6.2 Implement `scifact.py`, `pubhealth.py` and `healthver.py`
+    - Per-dataset Source_Files with primary URLs and ordered mirrors, `parse`, `native_id`, `claim_text`, `original_label`, and `main()` entry points matching `[project.scripts]`
+    - SciFact: Source_Files `claims_train.jsonl` and `claims_dev.jsonl` only (test claims skipped), `label_source = "derived"`, and the pure function `derive_scifact_label(evidence)` implementing the Evidence_Label_Rule (empty gives `NOT_ENOUGH_INFO`, one value gives that value, both give `CONTRADICT,SUPPORT`); claims with empty evidence are kept
+    - PUBHEALTH: one Source_File, `label_source = "verbatim"`; rows are not filtered by label (labels outside true/false/mixture/unproven are kept verbatim and the Sampler's verdict mapping excludes them); at the end of the run the loader logs a sorted label-to-count mapping of the undocumented labels (`<empty>` for a missing label, which the base class skips) through the base class `log_run_summary` hook
+    - HealthVer: Source_Files `healthver_train.csv`, `healthver_dev.csv` and `healthver_test.csv`, each with its own mirrors, all written to `healthver.jsonl`, `label_source = "verbatim"`
+    - _Requirements: 1.1, 1.3, 1.4, 1.5, 1.6, 1.15, 1.17, 1.18, 1.19, 1.20, 1.21, 1.22, 1.23_
 
-  - [ ]* 6.3 Write loader tests with recorded fixtures
-    - Create fixtures under `scripts/tests/fixtures/{scifact,pubhealth,healthver}/` (`sample.*`, `corrupt.*`)
-    - File: `scripts/tests/test_loaders.py` with `test_<dataset>_loader_writes_records`, `test_loader_original_label_verbatim`, `test_loader_skips_blank_claim_rows`, `test_loader_unparseable_file_exits_nonzero`, `test_loader_mirror_fallback`, `test_loader_all_sources_fail`, `test_loader_manifest_entry`, `test_loader_rejects_disallowed_mirror_host`, `test_loader_ignores_topic_config`, and a license-missing test per loader
-    - _Requirements: 1.1 to 1.16, 3.8, 11.8, 12.3, 12.13, 12.14, 12.18, 12.20_
+  - [x]* 6.3 Write loader tests with recorded fixtures
+    - Create fixtures under `scripts/tests/fixtures/{scifact,pubhealth,healthver}/` (`sample.*`, `corrupt.*`; SciFact train and dev claim files with empty, single-label and both-label evidence; HealthVer `healthver_train.csv`, `healthver_dev.csv`, `healthver_test.csv`)
+    - File: `scripts/tests/test_loaders.py` with `test_<dataset>_loader_writes_records`, `test_loader_original_label_verbatim` (PUBHEALTH and HealthVer, `label_source` verbatim), `test_loader_skips_blank_claim_rows`, `test_loader_unparseable_file_exits_nonzero`, `test_loader_mirror_fallback`, `test_loader_all_sources_fail`, `test_loader_manifest_entry`, `test_loader_rejects_disallowed_mirror_host`, `test_loader_ignores_topic_and_verdict_config`, and a license-missing test per loader
+    - SciFact derived-label tests: `test_scifact_derived_label_examples` (no evidence, one label also across several documents, both labels in either order, `label_source` derived), `test_derive_scifact_label`, `test_scifact_skips_test_claims`
+    - HealthVer multi-file tests: `test_healthver_three_splits_one_output_three_manifest_entries` (one `healthver.jsonl`, one manifest entry per file with file name, URL used, license, `redistributable`, SHA-256, timestamp) and `test_healthver_one_file_fails_writes_nothing` (no records, no manifest entries, non-zero exit)
+    - `--from-file` tests (offline, socket guard active): `test_<dataset>_from_file_no_requests` (one per dataset), `test_from_file_source_url_manifest_and_claim_id` (original primary URL as `source_url` and manifest `url`, checksum of local bytes, `claim_id` equal to the downloaded case), `test_from_file_license_checked_first_and_missing_file`, `test_healthver_from_file_matching` (repeatable, matched by name, only some files, unknown file name)
+    - _Requirements: 1.1 to 1.32, 3.8, 10.23, 11.8, 12.3, 12.13, 12.14, 12.18, 12.20, 12.21, 12.22, 12.23, 12.24, 12.25_
 
-- [ ] 7. Fact Check client
-  - [ ] 7.1 Implement `fact_check.py`
+- [x] 7. Fact Check client
+  - [x] 7.1 Implement `fact_check.py`
     - `FactCheckClient.run` with default and custom search terms (1 to 50 terms, 1 to 100 chars), `languageCode=en` on every page request, 20-page limit, review skipping with logged field name, claimant and article text omitted, empty-term logging, per-term failure handling with non-zero exit at the end, key `sha256(claim_text|publisher|url)`, license check, `require_env` for `GOOGLE_FACT_CHECK_API_KEY`, and `main()`
     - _Requirements: 2.1 to 2.13, 6.2, 6.3, 6.4, 7.4, 11.1, 11.4_
 
-  - [ ]* 7.2 Write Fact Check client tests
+  - [x]* 7.2 Write Fact Check client tests
     - Fixtures under `scripts/tests/fixtures/fact_check/` (`multi_review.json`, `with_claimant.json`, `page1.json`, `page2.json`, `empty.json`); the 429-then-200 fixtures are created by required task 7.3 and not needed here
     - File: `scripts/tests/test_fact_check.py` covering `test_fact_check_maps_reviews`, `..._omits_claimant_and_article_text`, `..._paging_and_language_code`, `..._page_limit_20`, `..._default_and_custom_terms`, `..._empty_result_logged`, `..._failure_continues_and_exits_nonzero`
     - _Requirements: 2.1 to 2.12, 12.3, 12.15, 12.18_
 
-  - [ ] 7.3 Write Fact Check 429-then-200 test (required)
+  - [x] 7.3 Write Fact Check 429-then-200 test (required)
     - Create the fixtures `scripts/tests/fixtures/fact_check/rate_limited_429.json` and `success_200.json` (optional task 7.2 does not need them)
     - File: `scripts/tests/test_fact_check_429.py` with `test_fact_check_429_then_200`: the first response is 429, the retry succeeds, and the records from the 200 page are written
     - _Requirements: 2.1, 7.2, 7.4, 12.3, 12.4_
 
-- [ ] 8. DSLD client
-  - [ ] 8.1 Implement `dsld.py`
+- [x] 8. DSLD client
+  - [x] 8.1 Implement `dsld.py`
     - `DsldClient.run` with paging until an empty page or the reported total, one `LabelIngredientRecord` per product and ingredient with null `amount`/`unit` when absent, key `(product_id, ingredient)`, per-query failure handling with non-zero exit at the end, license check, manifest entry per output file, and `main()`
     - _Requirements: 4.1 to 4.7, 4.9, 4.10, 6.2, 7.4_
 
-  - [ ]* 8.2 Write DSLD client tests
+  - [x]* 8.2 Write DSLD client tests
     - Fixtures under `scripts/tests/fixtures/dsld/` (`page1.json`, `page2.json`, `empty.json`, `duplicates_and_missing.json`); the 429-then-200 fixtures are created by required task 8.3 and not needed here
     - File: `scripts/tests/test_dsld.py` covering `test_dsld_writes_ingredients`, `test_dsld_dedup_and_null_fields`, `test_dsld_failure_continues_and_exits_nonzero`, `test_dsld_manifest_and_license`
     - _Requirements: 4.1 to 4.10, 12.3_
 
-  - [ ] 8.3 Write DSLD 429-then-200 test (required)
+  - [x] 8.3 Write DSLD 429-then-200 test (required)
     - Create the fixtures `scripts/tests/fixtures/dsld/rate_limited_429.json` and `success_200.json` (optional task 8.2 does not need them)
     - File: `scripts/tests/test_dsld_429.py` with `test_dsld_429_then_200`: the first response is 429, the retry succeeds, and the ingredient records from the 200 page are written
     - _Requirements: 4.1, 7.2, 7.4, 12.3, 12.4_
 
-- [ ] 9. Reddit client
-  - [ ] 9.1 Implement `reddit.py`
+- [x] 9. Reddit client
+  - [x] 9.1 Implement `reddit.py`
     - Settings validation before any request (subreddit list, `max_posts_per_subreddit` 1 to 1000 default 100, `window_months` 1 to 120 default 12, regex validity), license check, `require_env` for the three Reddit variables, OAuth with credential-free error messages, calendar-month window with end-of-month clamping, default phrase patterns, `u/<name>` and `/u/<name>` replacement with `[user]`, identity fields excluded, per-subreddit counting that includes already-stored posts, skipping inaccessible subreddits, failure handling, separate output file, manifest entry, and `main()`
     - Expose `RedditClient._scrub_mentions` for direct testing
     - _Requirements: 5.1 to 5.20, 6.2, 6.3, 6.4, 7.4, 11.1, 11.2, 11.4_
 
-  - [ ]* 9.2 Write Reddit client tests
+  - [x]* 9.2 Write Reddit client tests
     - Fixtures under `scripts/tests/fixtures/reddit/`: create `token_401.json`, `listing.json`, `dated_listing.json` and `forbidden.json`; reuse `token.json` (created by required task 9.4) and `with_authors.json` (created by required task 9.5)
     - File: `scripts/tests/test_reddit.py` covering `test_reddit_auth_and_query`, `..._phrase_patterns`, `..._date_window_and_cap`, `..._window_month_clamping`, `..._settings_validation`, `..._auth_rejected`, `..._inaccessible_subreddit_skipped`, `..._failure_exits_nonzero`, `..._output_separate_file_and_manifest`
     - _Requirements: 5.1 to 5.20, 8.9, 12.3_
 
-  - [ ] 9.3 Write property test for forbidden fields
+  - [x] 9.3 Write property test for forbidden fields
     - File: `scripts/tests/test_property_forbidden_fields.py`, using a shared `assert_no_forbidden_fields` helper against the Fact Check, DSLD and Reddit record builders and `_scrub_mentions`
     - **Property 4: Forbidden fields are never written**
     - **Validates: Requirements 2.4, 2.5, 2.6, 5.6, 5.7, 11.1, 11.2, 11.3, 11.4**
 
-  - [ ] 9.4 Write Reddit 429-then-200 test (required)
+  - [x] 9.4 Write Reddit 429-then-200 test (required)
     - Create the fixtures `scripts/tests/fixtures/reddit/token.json` (shared with later tasks), `rate_limited_429.json` and `success_200.json`; optional task 9.2 reuses `token.json`
     - File: `scripts/tests/test_reddit_429.py` with `test_reddit_429_then_200`: the first listing response is 429, the retry succeeds, and the posts from the 200 page are written
     - _Requirements: 5.1, 7.2, 7.4, 12.3, 12.4_
 
-  - [ ] 9.5 Write Reddit username scrub test (required)
+  - [x] 9.5 Write Reddit username scrub test (required)
     - Create the fixture `scripts/tests/fixtures/reddit/with_authors.json` (posts carrying author fields and `u/<name>` and `/u/<name>` mentions, using synthetic names only); optional task 9.2 reuses it; reuse `token.json` from task 9.4
     - File: `scripts/tests/test_reddit_scrub.py` with `test_reddit_removes_authors_and_mentions`: no author or identity field is written and mentions are replaced with `[user]`
     - _Requirements: 5.6, 5.7, 12.6, 12.16_
 
-- [ ] 10. Sampler
-  - [ ] 10.1 Implement `sampler.py`
-    - Load and validate both configs before writing anything; read raw claim and fact-check JSONL (skip manifest and Reddit files); count invalid lines; map fact-check records to the claim schema; require a license entry per `source_dataset`; map labels to configured verdict categories and count unmapped records; tag topics and drop `out_of_scope`; dedupe on normalized `claim_text`; group into strata
-    - `_allocate_strata` using weights, largest-remainder rounding and shortfall redistribution; seeded draw (default seed 42, configurable, recorded in the summary); look up `license` and `redistributable` fresh from the license config
+- [x] 10. Sampler
+  - [x] 10.1 Implement `sampler.py`
+    - Create `common/verdict_config.py` (`load_verdict_config`, `VerdictConfig`, `normalize_label`, `category_for`, `weight_for`, `VerdictConfigError`) implementing the `config/verdicts.yaml` shape and validation from the design; only the Sampler imports it
+    - Structure `sampler.py` as module-level functions: `sample(...)`, `run(...)`, `main(...)` and `_allocate_strata(sizes, weights, total=160) -> (allocation, shortfall)` (no Sampler class)
+    - Load and validate all three configs (topics, licenses, verdicts) before writing anything; read raw claim and fact-check JSONL (skip manifest and Reddit files); count invalid lines; map fact-check records to the claim schema; require a license entry per `source_dataset`; require `label_source` on Claim_Records; map labels to verdict categories through the Verdict_Config and count unmapped records; tag topics and drop `out_of_scope`; dedupe on normalized `claim_text`; group into strata
+    - `_allocate_strata` using the Verdict_Config weights (default 1), largest-remainder rounding and shortfall redistribution; seeded draw (default seed 42, configurable, recorded in the summary); carry `label_source` into each Candidate record (`verbatim` for fact-check records); look up `license` and `redistributable` fresh from the license config
     - Write `candidate_set.jsonl` and the summary file (stratum counts including zeros, topic counts including zeros, total, excluded counts, per-dataset license values, seed); on fewer than 160 in-scope records write everything and exit non-zero with the shortfall; no network imports; `main()`
-    - _Requirements: 3.7, 10.1 to 10.18_
+    - _Requirements: 3.7, 10.1 to 10.23_
 
-  - [ ] 10.2 Write property test for allocation
+  - [x] 10.2 Write property test for allocation
     - File: `scripts/tests/test_property_allocation.py`
     - **Property 7: Allocation sums to 160 or reports shortfall**
     - **Validates: Requirements 10.2, 10.11, 10.12**
 
-  - [ ] 10.3 Write property test for Sampler determinism
+  - [x] 10.3 Write property test for Sampler determinism
     - File: `scripts/tests/test_property_sampler_determinism.py`, running the Sampler on an in-memory corpus and comparing output bytes
     - **Property 6: Sampler determinism**
     - **Validates: Requirements 10.6, 12.7**
 
-  - [ ]* 10.4 Write Sampler tests
+  - [x]* 10.4 Write Sampler tests
     - File: `scripts/tests/test_sampler.py` covering `test_sampler_writes_160_with_fields`, `..._strata_and_unmapped_verdicts`, `..._dedup_first_occurrence`, `..._includes_non_redistributable`, `..._shortfall_exit`, `..._summary_counts`, `..._excludes_out_of_scope`, `..._recomputes_from_current_config` (socket guard active), `..._license_errors`, `..._same_seed_same_output`, and invalid `topics.yaml` exiting non-zero without writing output
-    - _Requirements: 10.1 to 10.18, 12.7, 12.12, 12.13, 12.19, 12.20_
+    - Verdict_Config tests: `test_verdict_config_validation` (missing, unparseable, repeated category, unknown category in `labels` or `weights`, label mapped to two categories, weight 0, negative, non-numeric; each exits non-zero without output), `test_verdict_label_mapping_examples` (`NOT_ENOUGH_INFO`, `not enough info`, `  Not_Enough   Info `, `CONTRADICT,SUPPORT`, unmapped label counted in the summary), `test_sampler_weights_from_verdict_config`, `test_sampler_recomputes_from_edited_verdicts` (socket guard active)
+    - `test_sampler_carries_label_source`: `derived` for SciFact, `verbatim` for PUBHEALTH, HealthVer and `fact_check_api` Candidate records
+    - _Requirements: 10.1 to 10.23, 12.7, 12.12, 12.13, 12.19, 12.20, 12.26, 12.27, 12.28_
 
 - [ ] 11. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.

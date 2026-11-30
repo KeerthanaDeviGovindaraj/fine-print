@@ -1,0 +1,18 @@
+{
+  "claims": [
+    {
+      "text": "Synthetic paged claim one",
+      "claimant": "Synthetic Claimant Org",
+      "claimReview": [
+        {
+          "publisher": {"name": "Publisher One", "site": "one.example"},
+          "url": "https://one.example/checks/p1",
+          "title": "Page one article",
+          "textualRating": "False",
+          "languageCode": "en"
+        }
+      ]
+    }
+  ],
+  "nextPageToken": "token-page-2"
+}

@@ -1,0 +1,33 @@
+{
+  "search": {
+    "hits": [
+      {"_id": "910001", "_source": {"fullName": "Synthetic Edge Cases"}},
+      {"_id": "910001", "_source": {"fullName": "Synthetic Edge Cases (duplicate hit)"}},
+      {"_source": {"fullName": "Synthetic hit without an id"}},
+      {"_id": "910002", "_source": {"fullName": "Synthetic Overlap"}}
+    ],
+    "stats": {"count": 4}
+  },
+  "labels": {
+    "910001": {
+      "id": 910001,
+      "ingredientRows": [
+        {"name": "Zinc", "quantity": [{"quantity": 15, "unit": "mg"}], "nestedRows": [
+          {"name": "Zinc", "quantity": [{"quantity": 99, "unit": "mg"}], "nestedRows": []},
+          {"name": "Zinc Citrate", "quantity": [{"quantity": 5, "unit": "mg"}], "nestedRows": []}
+        ]},
+        {"name": "Copper", "quantity": [], "nestedRows": []},
+        {"name": "Selenium", "nestedRows": []},
+        {"name": "Iron", "quantity": [{"quantity": -5, "unit": "mg"}], "nestedRows": []},
+        {"name": "Iodine", "quantity": [{"quantity": 150}], "nestedRows": []},
+        {"name": "  ", "quantity": [{"quantity": 1, "unit": "mg"}], "nestedRows": []}
+      ]
+    },
+    "910002": {
+      "id": 910002,
+      "ingredientRows": [
+        {"name": "Zinc", "quantity": [{"quantity": 15, "unit": "mg"}], "nestedRows": []}
+      ]
+    }
+  }
+}

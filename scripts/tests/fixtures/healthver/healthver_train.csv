@@ -1,0 +1,4 @@
+id,evidence,claim,label,topic_ip,question
+1,Synthetic evidence A.,"Synthetic claim, with a comma.",Supports,1,Is it true?
+2,Synthetic evidence B.,Synthetic claim two.,Refutes,1,Is it true?
+3,Synthetic evidence C.,Synthetic claim three.,Neutral,2,Is it true?

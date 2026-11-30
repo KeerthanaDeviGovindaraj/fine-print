@@ -1,0 +1,17 @@
+{
+  "claims": [
+    {
+      "text": "Synthetic paged claim two",
+      "claimant": "Synthetic Claimant Org",
+      "claimReview": [
+        {
+          "publisher": {"name": "Publisher Two", "site": "two.example"},
+          "url": "https://two.example/checks/p2",
+          "title": "Page two article",
+          "textualRating": "True",
+          "languageCode": "en"
+        }
+      ]
+    }
+  ]
+}

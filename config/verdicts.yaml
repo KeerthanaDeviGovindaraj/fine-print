@@ -1,0 +1,53 @@
+# Hand-maintained verdict categories for the benchmark sampler (Req 10.3, 10.4).
+#
+# A Stratum is a (source_dataset, category) pair. `labels` maps raw label strings
+# (`original_label`, or `verdict` for fact-check records) to a category. Matching ignores
+# letter case, surrounding whitespace, repeated whitespace and underscores. A record whose
+# label is not listed is excluded and counted as unmapped in the summary file.
+#
+# `weights` is optional. Keys are "<source_dataset>/<category>" and values are positive
+# numbers. A stratum without an entry has weight 1 (equal weights by default).
+categories:
+  - supported
+  - refuted
+  - mixed
+  - unproven
+
+labels:
+  supported:
+    - support
+    - supports
+    - supported
+    - "true"
+    - mostly true
+    - correct
+    - accurate
+  refuted:
+    - contradict
+    - contradicts
+    - refutes
+    - refuted
+    - "false"
+    - mostly false
+    - incorrect
+    - pants on fire
+    - fake
+    - misleading
+  mixed:
+    - mixture
+    - mixed
+    - half true
+    - partly true
+    - partly false
+    - needs context
+    - missing context
+    - exaggerated
+  unproven:
+    - unproven
+    - neutral
+    - not enough info
+    - not enough information
+    - unsupported
+    - no evidence
+
+weights: {}

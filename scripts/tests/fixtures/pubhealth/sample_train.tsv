@@ -1,0 +1,8 @@
+claim_id	claim	explanation	label
+1001	Synthetic pubhealth claim one.	Short note.	true
+1002	Synthetic pubhealth claim two.	Short note.	false
+1003	Synthetic pubhealth claim three.	Short note.	mixture
+1004	Synthetic pubhealth claim six.	Short note.	True
+1005	Synthetic pubhealth claim seven.	Short note.	snopes
+1006	Synthetic pubhealth claim eight.	Short note.	 mixture
+1007	Synthetic pubhealth claim nine.	Short note.	

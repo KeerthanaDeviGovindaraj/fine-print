@@ -1,0 +1,9 @@
+{"kind": "Listing", "data": {"after": null, "children": [
+  {"kind": "t3", "data": {"id": "dt_future", "title": "Is this legit? future post", "selftext": "", "created_utc": 1718496000}},
+  {"kind": "t3", "data": {"id": "dt_end", "title": "Is this legit? last second of window end", "selftext": "", "created_utc": 1718495999}},
+  {"kind": "t3", "data": {"id": "dt_mid", "title": "Is this legit? mid window", "selftext": "", "created_utc": 1714564800}},
+  {"kind": "t3", "data": {"id": "dt_leap", "title": "Is this legit? leap day", "selftext": "", "created_utc": 1709249400}},
+  {"kind": "t3", "data": {"id": "dt_start", "title": "Is this legit? first second of window start", "selftext": "", "created_utc": 1686787200}},
+  {"kind": "t3", "data": {"id": "dt_before", "title": "Is this legit? just before window", "selftext": "", "created_utc": 1686787199}},
+  {"kind": "t3", "data": {"id": "dt_old", "title": "Is this legit? long ago", "selftext": "", "created_utc": 1672531200}}
+]}}

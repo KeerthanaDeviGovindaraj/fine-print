@@ -1,0 +1,18 @@
+{
+  "claims": [
+    {
+      "text": "Synthetic claim gamma about a cleanse",
+      "claimant": "Synthetic Claimant Org",
+      "claimDate": "2024-02-02T00:00:00Z",
+      "claimReview": [
+        {
+          "publisher": {"name": "Publisher Three", "site": "three.example"},
+          "url": "https://three.example/checks/gamma",
+          "title": "Article title gamma with long article text",
+          "textualRating": "Unproven",
+          "languageCode": "en"
+        }
+      ]
+    }
+  ]
+}

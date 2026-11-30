@@ -1,0 +1,7 @@
+{
+  "hits": [
+    {"_id": "900001", "_source": {"fullName": "Synthetic Vitamin D3 2000 IU"}},
+    {"_id": "900002", "_source": {"fullName": "Synthetic Magnesium Complex"}}
+  ],
+  "stats": {"count": 2}
+}

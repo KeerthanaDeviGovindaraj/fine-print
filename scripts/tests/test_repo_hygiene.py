@@ -72,6 +72,12 @@ _SECRET_PATTERNS = {
 _ALLOWED = re.compile(r"(?i)@example\.(com|org|net)\b|\[user\]")
 
 
+# Req 12.6: this one fixture carries synthetic author fields and ``u/<name>`` mentions by design,
+# to prove the Reddit collector scrubs them. Only the "reddit username" check is waived, and only
+# for this exact file; every other check still applies to it, and all checks apply elsewhere.
+_USERNAME_ALLOWLIST = {"reddit/with_authors.json"}
+
+
 def test_fixture_hygiene() -> None:
     assert FIXTURES_DIR.is_dir()
     findings: list[str] = []
@@ -79,7 +85,10 @@ def test_fixture_hygiene() -> None:
         if not path.is_file() or path.name == ".gitkeep":
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
+        relative = path.relative_to(FIXTURES_DIR).as_posix()
         for label, pattern in _SECRET_PATTERNS.items():
+            if label == "reddit username" and relative in _USERNAME_ALLOWLIST:
+                continue
             for match in pattern.finditer(text):
                 if label == "email" and _ALLOWED.search(match.group(0)):
                     continue
