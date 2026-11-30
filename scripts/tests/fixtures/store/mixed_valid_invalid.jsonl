@@ -1,0 +1,6 @@
+{"claim_id":"a1","claim_text":"Synthetic claim one."}
+this is not json
+{"claim_id":"a2","claim_text":"Synthetic claim two."}
+["not","an","object"]
+{"claim_text":"Synthetic claim without key."}
+{"claim_id":"a3","claim_text":"Synthetic claim three."}

@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fine-print-collect"
+version = "0.1.0"
+description = "Data collection and benchmark sampling scripts for Fine Print"
+requires-python = ">=3.12"
+dependencies = [
+  "requests>=2.32,<3",
+  "PyYAML>=6.0,<7",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "hypothesis>=6.100",
+  "requests-mock>=1.12",
+  "ruff>=0.6",
+]
+
+[project.scripts]
+fp-collect-scifact = "collect.scifact:main"
+fp-collect-pubhealth = "collect.pubhealth:main"
+fp-collect-healthver = "collect.healthver:main"
+fp-collect-fact-check = "collect.fact_check:main"
+fp-collect-dsld = "collect.dsld:main"
+fp-collect-reddit = "collect.reddit:main"
+fp-collect-sampler = "collect.sampler:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["collect*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+# tests/conftest.py is loaded automatically and installs the autouse
+# network guard, so every test runs without network access.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ANN"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]

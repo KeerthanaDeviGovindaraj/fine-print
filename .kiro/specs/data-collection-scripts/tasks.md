@@ -6,104 +6,104 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 
 ## Tasks
 
-- [ ] 1. Packaging, config files and repository hygiene
-  - [ ] 1.1 Create the `scripts/` project skeleton and test harness
+- [x] 1. Packaging, config files and repository hygiene
+  - [x] 1.1 Create the `scripts/` project skeleton and test harness
     - Create `scripts/pyproject.toml` exactly as in the design (setuptools, `requests`, `PyYAML`, dev extras, `[project.scripts]` entry points, pytest and ruff config)
     - Create `scripts/collect/__init__.py`, `scripts/collect/common/__init__.py` and `scripts/collect/common/paths.py` (`REPO_ROOT`, default `config/` and `data/raw/` paths)
     - Create `scripts/tests/conftest.py` with the autouse socket guard (error names the attempted host), a deterministic Hypothesis profile, `tmp_path`-based `raw_dir`, `licenses_yaml` and `topics_yaml` fixtures, and a session-finish hook that fails the run when it exceeds 60 seconds
     - Create the empty `scripts/tests/fixtures/` directory with a `.gitkeep`
     - _Requirements: 12.1, 12.2, 12.9, 9.5_
 
-  - [ ] 1.2 Add the hand-maintained config files and verify `.env.example` and `.gitignore`
+  - [x] 1.2 Add the hand-maintained config files and verify `.env.example` and `.gitignore`
     - Create `config/licenses.yaml` with entries for `scifact`, `pubhealth`, `healthver`, `fact_check_api`, `dsld` and `reddit`, shaped as in the design
     - Create `config/topics.yaml` with the four in-scope topics in priority order (`supplements`, `nutrition`, `sleep`, `exercise`) and starter keywords
     - Confirm `.env.example` lists `GOOGLE_FACT_CHECK_API_KEY`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` (empty values) and `REDDIT_USER_AGENT`, and has no `DSLD_API_KEY`; edit it only if something is missing
     - Confirm `.gitignore` ignores everything under `data/raw/` except `.gitkeep` (the existing `data/*` rule already does); edit it only if needed
     - _Requirements: 6.5, 9.4, 11.6, 3.2_
 
-  - [ ]* 1.3 Write repository hygiene tests
+  - [x]* 1.3 Write repository hygiene tests
     - Create `scripts/tests/test_repo_hygiene.py` with `test_env_example_contents`, `test_gitignore_covers_raw_dir` (uses `git check-ignore`) and `test_fixture_hygiene` (static scan for keys, tokens, Authorization values, emails and Reddit usernames)
     - _Requirements: 6.5, 9.4, 12.8, 12.17_
 
-  - [ ] 1.4 Write the network guard test (required)
+  - [x] 1.4 Write the network guard test (required)
     - Create `scripts/tests/test_network_guard.py` with `test_network_guard_blocks_connections`: an attempted socket connection fails with an error that names the attempted host, proving the autouse guard from `conftest.py` is active
     - _Requirements: 12.1, 12.2_
 
-- [ ] 2. Record models, IDs and idempotent storage
-  - [ ] 2.1 Implement `common/records.py` and `common/ids.py`
+- [x] 2. Record models, IDs and idempotent storage
+  - [x] 2.1 Implement `common/records.py` and `common/ids.py`
     - Frozen dataclasses `ClaimRecord`, `FactCheckRecord`, `LabelIngredientRecord`, `RedditPostRecord`, `LicenseManifestEntry`, `CandidateRecord`
     - `to_json_line` / `from_json_line` helpers (UTF-8, one object per line, single trailing newline)
     - `derive_claim_id(dataset_name, native_id)` and the fact-check key `sha256(claim_text|publisher|url)`
     - _Requirements: 1.4, 1.5, 1.11, 4.8, 8.4, 9.1, 10.5_
 
-  - [ ] 2.2 Write property test for record JSON round trip
+  - [x] 2.2 Write property test for record JSON round trip
     - File: `scripts/tests/test_property_roundtrip.py`
     - **Property 1: Record JSON round trip**
     - **Validates: Requirements 1.11, 4.8, 9.1, 10.16**
 
-  - [ ] 2.3 Write property test for deterministic claim_id
+  - [x] 2.3 Write property test for deterministic claim_id
     - File: `scripts/tests/test_property_claim_id.py`
     - **Property 2: Deterministic claim_id**
     - **Validates: Requirements 1.5**
 
-  - [ ] 2.4 Implement `common/storage.py` and `common/license_manifest.py`
+  - [x] 2.4 Implement `common/storage.py` and `common/license_manifest.py`
     - `JsonlStore` with `load_existing_keys` (logs 1-based line numbers of unparseable lines, leaves them untouched), `append_if_new`, directory creation, `StorageError`, and written/skipped-existing/skipped-invalid counters with an end-of-run log line
     - `LicenseManifest` writer appending to `license_manifest.jsonl` through the same store mechanics
     - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.6, 8.7, 8.8, 9.1, 9.2, 9.3, 9.5, 11.6_
 
-  - [ ] 2.5 Write property test for idempotent rerun
+  - [x] 2.5 Write property test for idempotent rerun
     - File: `scripts/tests/test_property_idempotent.py`
     - **Property 3: Idempotent rerun**
     - **Validates: Requirements 8.3, 8.4, 8.5, 8.6, 8.9**
 
-  - [ ]* 2.6 Write unit tests for storage and manifest
+  - [x]* 2.6 Write unit tests for storage and manifest
     - File: `scripts/tests/test_storage.py` with `test_store_isolates_malformed_lines` (uses `fixtures/store/mixed_valid_invalid.jsonl`), `test_output_dir_created_and_unwritable`, `test_output_dir_override`
     - _Requirements: 8.7, 9.2, 9.3, 9.5_
 
-- [ ] 3. Shared HTTP infrastructure
-  - [ ] 3.1 Implement `common/rate_limiter.py`
+- [x] 3. Shared HTTP infrastructure
+  - [x] 3.1 Implement `common/rate_limiter.py`
     - Token-bucket `RateLimiter` keyed by source, rps in (0, 100], injectable clock, `acquire()`
     - _Requirements: 7.1_
 
-  - [ ] 3.2 Implement `common/retry.py`
+  - [x] 3.2 Implement `common/retry.py`
     - `RetryPolicy` with retry on timeout, connection error, 429 and 5xx; backoff 1s x2 capped at 60s; 1 to 10 attempts (default 5); `Retry-After` handling (max of backoff and header, cap 300s, stop above 300s); no retry on other 4xx; `RetryOutcome` result
     - _Requirements: 7.2, 7.3, 7.4, 7.5, 7.7_
 
-  - [ ] 3.3 Implement `common/env.py`, `common/hosts.py` and `common/http.py`
+  - [x] 3.3 Implement `common/env.py`, `common/hosts.py` and `common/http.py`
     - `require_env`, `MissingEnvError`, `REDACTED_ENV_NAMES`, `redact`
     - `ALLOWED_MIRROR_HOSTS`, `check_host_allowed`, `DisallowedHostError`; per-source host allow-list that blocks and reports requests to other hosts
     - `HttpClient` wrapping `requests.Session` with `RateLimiter`, `RetryPolicy`, per-request timeout (1 to 120s, default 30) and redaction of logged errors
     - _Requirements: 1.2, 1.13, 1.14, 6.1, 6.2, 6.3, 6.4, 7.6, 11.5, 11.7_
 
-  - [ ] 3.4 Write property test for retry schedule bounds
+  - [x] 3.4 Write property test for retry schedule bounds
     - File: `scripts/tests/test_property_retry.py`, using a fake transport and fake clock
     - **Property 5: Retry schedule bounds**
     - **Validates: Requirements 7.2, 7.3, 7.5, 7.7**
 
-  - [ ]* 3.5 Write unit tests for rate limiter and retry policy
+  - [x]* 3.5 Write unit tests for rate limiter and retry policy
     - Files: `scripts/tests/test_rate_limiter.py` (`test_rate_limiter_window`, rates 0.5, 1, 10, 100 and invalid 0 and 101) and `scripts/tests/test_retry.py` (`test_retry_examples`: 429 with `Retry-After: 5`, 503 then 200, 404, `Retry-After: 301`, five failures)
     - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 7.7, 12.3_
 
-  - [ ]* 3.6 Write unit tests for env, hosts and HTTP client
+  - [x]* 3.6 Write unit tests for env, hosts and HTTP client
     - File: `scripts/tests/test_http_env.py` with `test_env_missing_variables`, `test_redaction_hides_secrets`, `test_request_timeout_applied`, `test_blocked_host_reported_and_run_continues`
     - _Requirements: 6.1, 6.2, 6.3, 6.4, 7.6, 11.5, 11.7_
 
-- [ ] 4. Config parsing and topic tagger
-  - [ ] 4.1 Implement `common/license_config.py` and `common/topic_config.py`
+- [x] 4. Config parsing and topic tagger
+  - [x] 4.1 Implement `common/license_config.py` and `common/topic_config.py`
     - `load_license_config`, `LicenseEntry`, `require(source_name)`, `LicenseConfigError` (missing file, unparseable file, missing or malformed entry)
     - `load_topic_config`, `TopicConfig`, `TopicConfigError` with all validation rules (four topics exactly once, no unknown topic, 1 to 200 keywords, 1 to 100 chars after trim)
     - _Requirements: 1.8, 2.13, 3.2, 3.7, 4.10, 5.20, 10.18, 11.8_
 
-  - [ ] 4.2 Implement `common/topic_tagger.py`
+  - [x] 4.2 Implement `common/topic_tagger.py`
     - `TopicTagger` precompiling one regex per keyword (case-insensitive, whitespace runs between words, optional `s`/`es`, alphanumeric boundaries), `tag(claim_text)` returning the first matching in-scope topic in config order or `out_of_scope`
     - _Requirements: 3.1, 3.3, 3.4, 3.5, 3.6, 3.9_
 
-  - [ ] 4.3 Write property test for topic matching
+  - [x] 4.3 Write property test for topic matching
     - File: `scripts/tests/test_property_topic_tagger.py`
     - **Property 8: Topic matching**
     - **Validates: Requirements 3.1, 3.3, 3.4, 3.5, 3.6, 3.9**
 
-  - [ ]* 4.4 Write unit tests for config validation and tagger examples
+  - [x]* 4.4 Write unit tests for config validation and tagger examples
     - File: `scripts/tests/test_configs.py` with `test_topic_config_validation` (missing topic, duplicate, unknown topic, empty list, 201 keywords, empty keyword), `test_topic_tagger_examples` (all Req 3.9 examples, plus swapped topic order), and license config error cases
     - _Requirements: 3.2, 3.7, 3.9, 12.3, 12.10, 12.20_
 
@@ -239,12 +239,12 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 {
   "waves": [
     { "id": 0, "tasks": ["1.1"] },
-    { "id": 1, "tasks": ["1.2", "2.1", "3.1", "3.2", "12.2"] },
+    { "id": 1, "tasks": ["1.2", "2.1", "3.1", "3.2"] },
     { "id": 2, "tasks": ["1.3", "1.4", "2.2", "2.3", "2.4", "3.3", "3.4", "3.5", "4.1"] },
     { "id": 3, "tasks": ["2.5", "2.6", "3.6", "4.2", "4.4", "6.1", "7.1", "8.1", "9.1"] },
     { "id": 4, "tasks": ["4.3", "6.2", "7.2", "7.3", "8.2", "8.3", "9.3", "9.4", "10.1"] },
     { "id": 5, "tasks": ["6.3", "9.2", "9.5", "10.2", "10.3", "10.4"] },
-    { "id": 6, "tasks": ["12.1", "12.3"] }
+    { "id": 6, "tasks": ["12.1", "12.3", "12.2"] }
   ]
 }
 ```

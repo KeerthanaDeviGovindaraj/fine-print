@@ -1,0 +1,24 @@
+# Hand-maintained license registry. Keys are source names.
+# `redistributable: false` means the raw text must not be republished by this project.
+# Re-verify each entry against the official source before any public release.
+
+# SciFact (allenai/scifact): released under CC BY-NC 2.0 (non-commercial).
+scifact: { license: "CC-BY-NC-2.0", redistributable: false }
+
+# PUBHEALTH (neemakot/Health-Fact-Checking): repository is MIT licensed, but the
+# claims and explanations come from third-party fact-check sites, so we do not
+# treat the text as freely redistributable.
+pubhealth: { license: "MIT", redistributable: false }
+
+# HealthVer (Sarrouti et al. 2021): no clear license found; unverified, so
+# treated conservatively as research-only. Confirm with the authors/repository.
+healthver: { license: "research-only", redistributable: false }
+
+# Google Fact Check Tools API: governed by Google API terms of service.
+fact_check_api: { license: "Google-ToS", redistributable: false }
+
+# NIH DSLD: US government work, public domain.
+dsld: { license: "US-Govt-Public-Domain", redistributable: true }
+
+# Reddit Data API: governed by Reddit's API terms; posts are not redistributable.
+reddit: { license: "Reddit-API-ToS", redistributable: false }

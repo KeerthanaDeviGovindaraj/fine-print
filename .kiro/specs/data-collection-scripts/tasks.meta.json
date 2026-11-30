@@ -1,0 +1,283 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Create the `scripts/` project skeleton and test harness": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076494716
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076549950
+      }
+    ],
+    "1.2 Add the hand-maintained config files and verify `.env.example` and `.gitignore`": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076553351
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076621788
+      }
+    ],
+    "2.1 Implement `common/records.py` and `common/ids.py`": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076553663
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076621823
+      }
+    ],
+    "3.1 Implement `common/rate_limiter.py`": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076554348
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076621867
+      }
+    ],
+    "3.2 Implement `common/retry.py`": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076555022
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076622264
+      }
+    ],
+    "2.2 Write property test for record JSON round trip": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076633089
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076721900
+      }
+    ],
+    "2.3 Write property test for deterministic claim_id": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076638966
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076721928
+      }
+    ],
+    "2.4 Implement `common/storage.py` and `common/license_manifest.py`": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076638994
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076722698
+      }
+    ],
+    "3.3 Implement `common/env.py`, `common/hosts.py` and `common/http.py`": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076639483
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076723696
+      },
+      {
+        "executionId": "780ed399-1afa-44da-ba5c-87b211727edf",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077410847
+      },
+      {
+        "executionId": "780ed399-1afa-44da-ba5c-87b211727edf",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077470829
+      }
+    ],
+    "3.4 Write property test for retry schedule bounds": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076640079
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076724223
+      }
+    ],
+    "3. Shared HTTP infrastructure": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076724255
+      }
+    ],
+    "1.3 Write repository hygiene tests": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076728189
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076835087
+      }
+    ],
+    "1.4 Write the network guard test (required)": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076728720
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076835128
+      }
+    ],
+    "3.5 Write unit tests for rate limiter and retry policy": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076729721
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076835942
+      }
+    ],
+    "4.1 Implement `common/license_config.py` and `common/topic_config.py`": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076731068
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076837260
+      }
+    ],
+    "2.5 Write property test for idempotent rerun": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076731762
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076837668
+      }
+    ],
+    "1. Packaging, config files and repository hygiene": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076835164
+      }
+    ],
+    "2. Record models, IDs and idempotent storage": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076837696
+      }
+    ],
+    "2.6 Write unit tests for storage and manifest": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076841249
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076936375
+      }
+    ],
+    "3.6 Write unit tests for env, hosts and HTTP client": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076841853
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076936842
+      }
+    ],
+    "4.2 Implement `common/topic_tagger.py`": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076842274
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076937468
+      }
+    ],
+    "4.3 Write property test for topic matching": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076940438
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077008531
+      }
+    ],
+    "4.4 Write unit tests for config validation and tagger examples": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796076940974
+      },
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077008568
+      }
+    ],
+    "4. Config parsing and topic tagger": [
+      {
+        "executionId": "fe0a03f5-bda7-46f8-8e47-f6286e1816bd",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1796077008600
+      }
+    ]
+  }
+}

@@ -82,7 +82,7 @@ data/raw/                   # repository root, gitignored
 
 **Install and run**: from the repository root, `pip install -e "scripts[dev]"`, or from `scripts/`, `pip install -e ".[dev]"`. Both work with the same `pyproject.toml`. The editable install makes `collect` importable from any directory. Scripts are run as modules, for example `python -m collect.scifact` and `python -m collect.sampler`, and each module also has a console entry point (`fp-collect-scifact`, `fp-collect-sampler`, and so on) declared under `[project.scripts]`. With `scripts/` as the working directory, `pytest` and `ruff` also resolve `collect` without an install, because `rootdir` is `scripts/` and `pythonpath = ["."]` is set in the pytest configuration.
 
-**Repository paths**: `config/` and `data/raw/` stay at the repository root. The package finds the root with `REPO_ROOT = Path(__file__).resolve().parents[2]` in `common/paths.py`, which is valid for the editable install. Each script accepts `--config-dir` and `--output-dir` options (Req 9.5), and tests always pass `tmp_path` directories.
+**Repository paths**: `config/` and `data/raw/` stay at the repository root. The package finds the root with `REPO_ROOT = Path(__file__).resolve().parents[3]` in `scripts/collect/common/paths.py` (the file sits at `<repo>/scripts/collect/common/paths.py`, so index 3 is the repository root), which is valid for the editable install. Each script accepts `--config-dir` and `--output-dir` options (Req 9.5), and tests always pass `tmp_path` directories.
 
 ### Intended `scripts/pyproject.toml`
 

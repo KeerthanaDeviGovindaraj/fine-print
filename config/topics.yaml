@@ -1,0 +1,10 @@
+# In-scope topics in priority order (first match wins). Keywords are matched against claim text.
+topics:
+  - name: supplements
+    keywords: ["supplement", "vitamin", "multivitamin", "mineral", "probiotic", "omega-3", "fish oil", "creatine", "magnesium", "zinc", "melatonin", "herbal"]
+  - name: nutrition
+    keywords: ["diet", "nutrient", "nutrition", "protein intake", "calorie", "carbohydrate", "sugar", "fasting", "fiber", "cholesterol", "sodium"]
+  - name: sleep
+    keywords: ["sleep", "insomnia", "circadian", "nap", "melatonin levels", "sleep apnea"]
+  - name: exercise
+    keywords: ["exercise", "workout", "physical activity", "strength training", "cardio", "aerobic", "running", "weight lifting"]
