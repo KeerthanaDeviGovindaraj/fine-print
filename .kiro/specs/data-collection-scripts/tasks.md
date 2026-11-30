@@ -1,0 +1,250 @@
+# Implementation Plan: Data Collection Scripts
+
+## Overview
+
+Implementation language is Python 3.12 (as in the design). The work builds the `scripts/collect/` package bottom-up: packaging and config files, then shared infrastructure (records, storage, rate limiting, retries, env handling), then config parsing and the topic tagger, then each collection script, then the Sampler, and finally cross-script tests and the CI job. Each step is wired into the previous ones so no code is left orphaned. Tests never use the network.
+
+## Tasks
+
+- [ ] 1. Packaging, config files and repository hygiene
+  - [ ] 1.1 Create the `scripts/` project skeleton and test harness
+    - Create `scripts/pyproject.toml` exactly as in the design (setuptools, `requests`, `PyYAML`, dev extras, `[project.scripts]` entry points, pytest and ruff config)
+    - Create `scripts/collect/__init__.py`, `scripts/collect/common/__init__.py` and `scripts/collect/common/paths.py` (`REPO_ROOT`, default `config/` and `data/raw/` paths)
+    - Create `scripts/tests/conftest.py` with the autouse socket guard (error names the attempted host), a deterministic Hypothesis profile, `tmp_path`-based `raw_dir`, `licenses_yaml` and `topics_yaml` fixtures, and a session-finish hook that fails the run when it exceeds 60 seconds
+    - Create the empty `scripts/tests/fixtures/` directory with a `.gitkeep`
+    - _Requirements: 12.1, 12.2, 12.9, 9.5_
+
+  - [ ] 1.2 Add the hand-maintained config files and verify `.env.example` and `.gitignore`
+    - Create `config/licenses.yaml` with entries for `scifact`, `pubhealth`, `healthver`, `fact_check_api`, `dsld` and `reddit`, shaped as in the design
+    - Create `config/topics.yaml` with the four in-scope topics in priority order (`supplements`, `nutrition`, `sleep`, `exercise`) and starter keywords
+    - Confirm `.env.example` lists `GOOGLE_FACT_CHECK_API_KEY`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` (empty values) and `REDDIT_USER_AGENT`, and has no `DSLD_API_KEY`; edit it only if something is missing
+    - Confirm `.gitignore` ignores everything under `data/raw/` except `.gitkeep` (the existing `data/*` rule already does); edit it only if needed
+    - _Requirements: 6.5, 9.4, 11.6, 3.2_
+
+  - [ ]* 1.3 Write repository hygiene tests
+    - Create `scripts/tests/test_repo_hygiene.py` with `test_env_example_contents`, `test_gitignore_covers_raw_dir` (uses `git check-ignore`) and `test_fixture_hygiene` (static scan for keys, tokens, Authorization values, emails and Reddit usernames)
+    - _Requirements: 6.5, 9.4, 12.8, 12.17_
+
+  - [ ] 1.4 Write the network guard test (required)
+    - Create `scripts/tests/test_network_guard.py` with `test_network_guard_blocks_connections`: an attempted socket connection fails with an error that names the attempted host, proving the autouse guard from `conftest.py` is active
+    - _Requirements: 12.1, 12.2_
+
+- [ ] 2. Record models, IDs and idempotent storage
+  - [ ] 2.1 Implement `common/records.py` and `common/ids.py`
+    - Frozen dataclasses `ClaimRecord`, `FactCheckRecord`, `LabelIngredientRecord`, `RedditPostRecord`, `LicenseManifestEntry`, `CandidateRecord`
+    - `to_json_line` / `from_json_line` helpers (UTF-8, one object per line, single trailing newline)
+    - `derive_claim_id(dataset_name, native_id)` and the fact-check key `sha256(claim_text|publisher|url)`
+    - _Requirements: 1.4, 1.5, 1.11, 4.8, 8.4, 9.1, 10.5_
+
+  - [ ] 2.2 Write property test for record JSON round trip
+    - File: `scripts/tests/test_property_roundtrip.py`
+    - **Property 1: Record JSON round trip**
+    - **Validates: Requirements 1.11, 4.8, 9.1, 10.16**
+
+  - [ ] 2.3 Write property test for deterministic claim_id
+    - File: `scripts/tests/test_property_claim_id.py`
+    - **Property 2: Deterministic claim_id**
+    - **Validates: Requirements 1.5**
+
+  - [ ] 2.4 Implement `common/storage.py` and `common/license_manifest.py`
+    - `JsonlStore` with `load_existing_keys` (logs 1-based line numbers of unparseable lines, leaves them untouched), `append_if_new`, directory creation, `StorageError`, and written/skipped-existing/skipped-invalid counters with an end-of-run log line
+    - `LicenseManifest` writer appending to `license_manifest.jsonl` through the same store mechanics
+    - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.6, 8.7, 8.8, 9.1, 9.2, 9.3, 9.5, 11.6_
+
+  - [ ] 2.5 Write property test for idempotent rerun
+    - File: `scripts/tests/test_property_idempotent.py`
+    - **Property 3: Idempotent rerun**
+    - **Validates: Requirements 8.3, 8.4, 8.5, 8.6, 8.9**
+
+  - [ ]* 2.6 Write unit tests for storage and manifest
+    - File: `scripts/tests/test_storage.py` with `test_store_isolates_malformed_lines` (uses `fixtures/store/mixed_valid_invalid.jsonl`), `test_output_dir_created_and_unwritable`, `test_output_dir_override`
+    - _Requirements: 8.7, 9.2, 9.3, 9.5_
+
+- [ ] 3. Shared HTTP infrastructure
+  - [ ] 3.1 Implement `common/rate_limiter.py`
+    - Token-bucket `RateLimiter` keyed by source, rps in (0, 100], injectable clock, `acquire()`
+    - _Requirements: 7.1_
+
+  - [ ] 3.2 Implement `common/retry.py`
+    - `RetryPolicy` with retry on timeout, connection error, 429 and 5xx; backoff 1s x2 capped at 60s; 1 to 10 attempts (default 5); `Retry-After` handling (max of backoff and header, cap 300s, stop above 300s); no retry on other 4xx; `RetryOutcome` result
+    - _Requirements: 7.2, 7.3, 7.4, 7.5, 7.7_
+
+  - [ ] 3.3 Implement `common/env.py`, `common/hosts.py` and `common/http.py`
+    - `require_env`, `MissingEnvError`, `REDACTED_ENV_NAMES`, `redact`
+    - `ALLOWED_MIRROR_HOSTS`, `check_host_allowed`, `DisallowedHostError`; per-source host allow-list that blocks and reports requests to other hosts
+    - `HttpClient` wrapping `requests.Session` with `RateLimiter`, `RetryPolicy`, per-request timeout (1 to 120s, default 30) and redaction of logged errors
+    - _Requirements: 1.2, 1.13, 1.14, 6.1, 6.2, 6.3, 6.4, 7.6, 11.5, 11.7_
+
+  - [ ] 3.4 Write property test for retry schedule bounds
+    - File: `scripts/tests/test_property_retry.py`, using a fake transport and fake clock
+    - **Property 5: Retry schedule bounds**
+    - **Validates: Requirements 7.2, 7.3, 7.5, 7.7**
+
+  - [ ]* 3.5 Write unit tests for rate limiter and retry policy
+    - Files: `scripts/tests/test_rate_limiter.py` (`test_rate_limiter_window`, rates 0.5, 1, 10, 100 and invalid 0 and 101) and `scripts/tests/test_retry.py` (`test_retry_examples`: 429 with `Retry-After: 5`, 503 then 200, 404, `Retry-After: 301`, five failures)
+    - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 7.7, 12.3_
+
+  - [ ]* 3.6 Write unit tests for env, hosts and HTTP client
+    - File: `scripts/tests/test_http_env.py` with `test_env_missing_variables`, `test_redaction_hides_secrets`, `test_request_timeout_applied`, `test_blocked_host_reported_and_run_continues`
+    - _Requirements: 6.1, 6.2, 6.3, 6.4, 7.6, 11.5, 11.7_
+
+- [ ] 4. Config parsing and topic tagger
+  - [ ] 4.1 Implement `common/license_config.py` and `common/topic_config.py`
+    - `load_license_config`, `LicenseEntry`, `require(source_name)`, `LicenseConfigError` (missing file, unparseable file, missing or malformed entry)
+    - `load_topic_config`, `TopicConfig`, `TopicConfigError` with all validation rules (four topics exactly once, no unknown topic, 1 to 200 keywords, 1 to 100 chars after trim)
+    - _Requirements: 1.8, 2.13, 3.2, 3.7, 4.10, 5.20, 10.18, 11.8_
+
+  - [ ] 4.2 Implement `common/topic_tagger.py`
+    - `TopicTagger` precompiling one regex per keyword (case-insensitive, whitespace runs between words, optional `s`/`es`, alphanumeric boundaries), `tag(claim_text)` returning the first matching in-scope topic in config order or `out_of_scope`
+    - _Requirements: 3.1, 3.3, 3.4, 3.5, 3.6, 3.9_
+
+  - [ ] 4.3 Write property test for topic matching
+    - File: `scripts/tests/test_property_topic_tagger.py`
+    - **Property 8: Topic matching**
+    - **Validates: Requirements 3.1, 3.3, 3.4, 3.5, 3.6, 3.9**
+
+  - [ ]* 4.4 Write unit tests for config validation and tagger examples
+    - File: `scripts/tests/test_configs.py` with `test_topic_config_validation` (missing topic, duplicate, unknown topic, empty list, 201 keywords, empty keyword), `test_topic_tagger_examples` (all Req 3.9 examples, plus swapped topic order), and license config error cases
+    - _Requirements: 3.2, 3.7, 3.9, 12.3, 12.10, 12.20_
+
+- [ ] 5. Checkpoint - Ensure all tests pass
+  - Ensure all tests pass, ask the user if questions arise.
+
+- [ ] 6. Dataset loaders
+  - [ ] 6.1 Implement `common/dataset_loader.py` (`BaseDatasetLoader`)
+    - Run order: license check, mirror host validation, primary download, mirror fallback, parse, row filtering with skipped-row count, `ClaimRecord` writing via `JsonlStore`, manifest entry (URL used, SHA-256, UTC timestamp), skipped-count log
+    - `source_url` set to the URL actually used; `original_label` copied verbatim; never imports `topic_config`
+    - CLI plumbing shared by all scripts (`--config-dir`, `--output-dir`, non-zero exit on typed errors)
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.12, 1.13, 1.14, 1.15, 1.16, 3.8, 9.5_
+
+  - [ ] 6.2 Implement `scifact.py`, `pubhealth.py` and `healthver.py`
+    - Per-dataset primary URL, ordered mirrors, `parse`, `native_id`, `claim_text`, `original_label`, and `main()` entry points matching `[project.scripts]`
+    - _Requirements: 1.1, 1.3, 1.4, 1.5, 1.15_
+
+  - [ ]* 6.3 Write loader tests with recorded fixtures
+    - Create fixtures under `scripts/tests/fixtures/{scifact,pubhealth,healthver}/` (`sample.*`, `corrupt.*`)
+    - File: `scripts/tests/test_loaders.py` with `test_<dataset>_loader_writes_records`, `test_loader_original_label_verbatim`, `test_loader_skips_blank_claim_rows`, `test_loader_unparseable_file_exits_nonzero`, `test_loader_mirror_fallback`, `test_loader_all_sources_fail`, `test_loader_manifest_entry`, `test_loader_rejects_disallowed_mirror_host`, `test_loader_ignores_topic_config`, and a license-missing test per loader
+    - _Requirements: 1.1 to 1.16, 3.8, 11.8, 12.3, 12.13, 12.14, 12.18, 12.20_
+
+- [ ] 7. Fact Check client
+  - [ ] 7.1 Implement `fact_check.py`
+    - `FactCheckClient.run` with default and custom search terms (1 to 50 terms, 1 to 100 chars), `languageCode=en` on every page request, 20-page limit, review skipping with logged field name, claimant and article text omitted, empty-term logging, per-term failure handling with non-zero exit at the end, key `sha256(claim_text|publisher|url)`, license check, `require_env` for `GOOGLE_FACT_CHECK_API_KEY`, and `main()`
+    - _Requirements: 2.1 to 2.13, 6.2, 6.3, 6.4, 7.4, 11.1, 11.4_
+
+  - [ ]* 7.2 Write Fact Check client tests
+    - Fixtures under `scripts/tests/fixtures/fact_check/` (`multi_review.json`, `with_claimant.json`, `page1.json`, `page2.json`, `empty.json`); the 429-then-200 fixtures are created by required task 7.3 and not needed here
+    - File: `scripts/tests/test_fact_check.py` covering `test_fact_check_maps_reviews`, `..._omits_claimant_and_article_text`, `..._paging_and_language_code`, `..._page_limit_20`, `..._default_and_custom_terms`, `..._empty_result_logged`, `..._failure_continues_and_exits_nonzero`
+    - _Requirements: 2.1 to 2.12, 12.3, 12.15, 12.18_
+
+  - [ ] 7.3 Write Fact Check 429-then-200 test (required)
+    - Create the fixtures `scripts/tests/fixtures/fact_check/rate_limited_429.json` and `success_200.json` (optional task 7.2 does not need them)
+    - File: `scripts/tests/test_fact_check_429.py` with `test_fact_check_429_then_200`: the first response is 429, the retry succeeds, and the records from the 200 page are written
+    - _Requirements: 2.1, 7.2, 7.4, 12.3, 12.4_
+
+- [ ] 8. DSLD client
+  - [ ] 8.1 Implement `dsld.py`
+    - `DsldClient.run` with paging until an empty page or the reported total, one `LabelIngredientRecord` per product and ingredient with null `amount`/`unit` when absent, key `(product_id, ingredient)`, per-query failure handling with non-zero exit at the end, license check, manifest entry per output file, and `main()`
+    - _Requirements: 4.1 to 4.7, 4.9, 4.10, 6.2, 7.4_
+
+  - [ ]* 8.2 Write DSLD client tests
+    - Fixtures under `scripts/tests/fixtures/dsld/` (`page1.json`, `page2.json`, `empty.json`, `duplicates_and_missing.json`); the 429-then-200 fixtures are created by required task 8.3 and not needed here
+    - File: `scripts/tests/test_dsld.py` covering `test_dsld_writes_ingredients`, `test_dsld_dedup_and_null_fields`, `test_dsld_failure_continues_and_exits_nonzero`, `test_dsld_manifest_and_license`
+    - _Requirements: 4.1 to 4.10, 12.3_
+
+  - [ ] 8.3 Write DSLD 429-then-200 test (required)
+    - Create the fixtures `scripts/tests/fixtures/dsld/rate_limited_429.json` and `success_200.json` (optional task 8.2 does not need them)
+    - File: `scripts/tests/test_dsld_429.py` with `test_dsld_429_then_200`: the first response is 429, the retry succeeds, and the ingredient records from the 200 page are written
+    - _Requirements: 4.1, 7.2, 7.4, 12.3, 12.4_
+
+- [ ] 9. Reddit client
+  - [ ] 9.1 Implement `reddit.py`
+    - Settings validation before any request (subreddit list, `max_posts_per_subreddit` 1 to 1000 default 100, `window_months` 1 to 120 default 12, regex validity), license check, `require_env` for the three Reddit variables, OAuth with credential-free error messages, calendar-month window with end-of-month clamping, default phrase patterns, `u/<name>` and `/u/<name>` replacement with `[user]`, identity fields excluded, per-subreddit counting that includes already-stored posts, skipping inaccessible subreddits, failure handling, separate output file, manifest entry, and `main()`
+    - Expose `RedditClient._scrub_mentions` for direct testing
+    - _Requirements: 5.1 to 5.20, 6.2, 6.3, 6.4, 7.4, 11.1, 11.2, 11.4_
+
+  - [ ]* 9.2 Write Reddit client tests
+    - Fixtures under `scripts/tests/fixtures/reddit/`: create `token_401.json`, `listing.json`, `dated_listing.json` and `forbidden.json`; reuse `token.json` (created by required task 9.4) and `with_authors.json` (created by required task 9.5)
+    - File: `scripts/tests/test_reddit.py` covering `test_reddit_auth_and_query`, `..._phrase_patterns`, `..._date_window_and_cap`, `..._window_month_clamping`, `..._settings_validation`, `..._auth_rejected`, `..._inaccessible_subreddit_skipped`, `..._failure_exits_nonzero`, `..._output_separate_file_and_manifest`
+    - _Requirements: 5.1 to 5.20, 8.9, 12.3_
+
+  - [ ] 9.3 Write property test for forbidden fields
+    - File: `scripts/tests/test_property_forbidden_fields.py`, using a shared `assert_no_forbidden_fields` helper against the Fact Check, DSLD and Reddit record builders and `_scrub_mentions`
+    - **Property 4: Forbidden fields are never written**
+    - **Validates: Requirements 2.4, 2.5, 2.6, 5.6, 5.7, 11.1, 11.2, 11.3, 11.4**
+
+  - [ ] 9.4 Write Reddit 429-then-200 test (required)
+    - Create the fixtures `scripts/tests/fixtures/reddit/token.json` (shared with later tasks), `rate_limited_429.json` and `success_200.json`; optional task 9.2 reuses `token.json`
+    - File: `scripts/tests/test_reddit_429.py` with `test_reddit_429_then_200`: the first listing response is 429, the retry succeeds, and the posts from the 200 page are written
+    - _Requirements: 5.1, 7.2, 7.4, 12.3, 12.4_
+
+  - [ ] 9.5 Write Reddit username scrub test (required)
+    - Create the fixture `scripts/tests/fixtures/reddit/with_authors.json` (posts carrying author fields and `u/<name>` and `/u/<name>` mentions, using synthetic names only); optional task 9.2 reuses it; reuse `token.json` from task 9.4
+    - File: `scripts/tests/test_reddit_scrub.py` with `test_reddit_removes_authors_and_mentions`: no author or identity field is written and mentions are replaced with `[user]`
+    - _Requirements: 5.6, 5.7, 12.6, 12.16_
+
+- [ ] 10. Sampler
+  - [ ] 10.1 Implement `sampler.py`
+    - Load and validate both configs before writing anything; read raw claim and fact-check JSONL (skip manifest and Reddit files); count invalid lines; map fact-check records to the claim schema; require a license entry per `source_dataset`; map labels to configured verdict categories and count unmapped records; tag topics and drop `out_of_scope`; dedupe on normalized `claim_text`; group into strata
+    - `_allocate_strata` using weights, largest-remainder rounding and shortfall redistribution; seeded draw (default seed 42, configurable, recorded in the summary); look up `license` and `redistributable` fresh from the license config
+    - Write `candidate_set.jsonl` and the summary file (stratum counts including zeros, topic counts including zeros, total, excluded counts, per-dataset license values, seed); on fewer than 160 in-scope records write everything and exit non-zero with the shortfall; no network imports; `main()`
+    - _Requirements: 3.7, 10.1 to 10.18_
+
+  - [ ] 10.2 Write property test for allocation
+    - File: `scripts/tests/test_property_allocation.py`
+    - **Property 7: Allocation sums to 160 or reports shortfall**
+    - **Validates: Requirements 10.2, 10.11, 10.12**
+
+  - [ ] 10.3 Write property test for Sampler determinism
+    - File: `scripts/tests/test_property_sampler_determinism.py`, running the Sampler on an in-memory corpus and comparing output bytes
+    - **Property 6: Sampler determinism**
+    - **Validates: Requirements 10.6, 12.7**
+
+  - [ ]* 10.4 Write Sampler tests
+    - File: `scripts/tests/test_sampler.py` covering `test_sampler_writes_160_with_fields`, `..._strata_and_unmapped_verdicts`, `..._dedup_first_occurrence`, `..._includes_non_redistributable`, `..._shortfall_exit`, `..._summary_counts`, `..._excludes_out_of_scope`, `..._recomputes_from_current_config` (socket guard active), `..._license_errors`, `..._same_seed_same_output`, and invalid `topics.yaml` exiting non-zero without writing output
+    - _Requirements: 10.1 to 10.18, 12.7, 12.12, 12.13, 12.19, 12.20_
+
+- [ ] 11. Checkpoint - Ensure all tests pass
+  - Ensure all tests pass, ask the user if questions arise.
+
+- [ ] 12. Cross-script tests and CI
+  - [ ]* 12.1 Write cross-script example tests
+    - File: `scripts/tests/test_cross_script.py` with `test_rerun_after_config_change`, `test_collection_scripts_succeed_with_invalid_topic_config`, `test_license_missing_for_each_source` (one per loader and client: exit code, named source, 0 requests, 0 records, then manifest values with the entry present), `test_no_identity_or_media_fields_in_outputs`, `test_exact_field_sets`
+    - _Requirements: 1.4, 3.8, 8.1, 8.2, 8.8, 8.9, 11.1, 11.2, 11.3, 11.4, 11.8, 12.11, 12.13, 12.18, 12.20_
+
+  - [ ] 12.2 Add the `scripts` job to `.github/workflows/ci.yml`
+    - Append the job from the design under `jobs:` (ubuntu-latest, 10-minute timeout, checkout, Python 3.12, install, `ruff check .`, `ruff format --check .`, `pytest --durations=10`, all with `working-directory: scripts` and `hashFiles('scripts/pyproject.toml')` guards, plus the Skip note step); set no credentials; leave existing jobs untouched
+    - _Requirements: 12.1, 12.9_
+
+  - [ ] 12.3 Write the idempotent rerun test for every script (required)
+    - File: `scripts/tests/test_idempotent_rerun.py` with `test_every_script_idempotent_rerun`: run each loader, client and the Sampler twice against recorded fixtures and assert the second run adds no records and leaves output files byte-identical; requires every script (tasks 6.2, 7.1, 8.1, 9.1, 10.1) to be implemented
+    - _Requirements: 8.3, 8.4, 8.5, 12.5_
+
+- [ ] 13. Final checkpoint - Ensure all tests pass
+  - Ensure all tests pass, ask the user if questions arise.
+
+## Notes
+
+- Tasks marked with `*` are optional and can be skipped for a faster MVP.
+- Required test sub-tasks (no `*`): the network guard test (1.4), the 8 property tests (2.2, 2.3, 2.5, 3.4, 4.3, 9.3, 10.2, 10.3), the 429-then-200 tests (7.3, 8.3, 9.4), the idempotent rerun test (12.3) and the Reddit username scrub test (9.5). Every other test sub-task is optional.
+- Required test tasks create the fixtures they use (429-then-200 fixtures per client, `token.json`, `with_authors.json`); optional sibling tasks reuse them.
+- Each task references specific requirements for traceability.
+- Checkpoints ensure incremental validation.
+- Property tests (Hypothesis, at least 100 examples each, tagged `# Feature: data-collection-scripts, Property N: ...`) validate the eight universal properties in the design. Example tests cover everything else with recorded fixtures.
+- Fixtures must contain no API key, token, password, Authorization value, email or Reddit username.
+- Run tests with `pytest` from `scripts/`; do not use watch modes.
+
+## Task Dependency Graph
+
+```json
+{
+  "waves": [
+    { "id": 0, "tasks": ["1.1"] },
+    { "id": 1, "tasks": ["1.2", "2.1", "3.1", "3.2", "12.2"] },
+    { "id": 2, "tasks": ["1.3", "1.4", "2.2", "2.3", "2.4", "3.3", "3.4", "3.5", "4.1"] },
+    { "id": 3, "tasks": ["2.5", "2.6", "3.6", "4.2", "4.4", "6.1", "7.1", "8.1", "9.1"] },
+    { "id": 4, "tasks": ["4.3", "6.2", "7.2", "7.3", "8.2", "8.3", "9.3", "9.4", "10.1"] },
+    { "id": 5, "tasks": ["6.3", "9.2", "9.5", "10.2", "10.3", "10.4"] },
+    { "id": 6, "tasks": ["12.1", "12.3"] }
+  ]
+}
+```

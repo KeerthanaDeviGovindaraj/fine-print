@@ -1,0 +1,258 @@
+# Requirements Document
+
+## Introduction
+
+Fine Print needs data to build its evidence corpus, its benchmark and its user research. This feature adds Python collection scripts under `scripts/collect/`. The scripts load three public claim datasets (SciFact, PUBHEALTH, HealthVer), query the Google Fact Check Tools API, fetch NIH DSLD product labels, and pull research posts through the Reddit Data API. A sampling script draws a stratified 160-claim candidate set for the "dataset" slice of the benchmark described in `benchmark/README.md`.
+
+The scripts follow the project's constraints: official sources and APIs only (ADR 0003), judge claims and not people (ADR 0002, `docs/SAFETY.md`), no creator names, store only extracted text rather than article text, and record each source's license (`docs/DATA_SOURCES.md`). Collection scripts write raw records only: they store no `topic`, `license` or `redistributable` field. Licenses come from the hand-maintained file `config/licenses.yaml`, which also states whether each source is redistributable. The collection scripts check that this file has a well-formed entry for their source and record the license in a manifest of downloaded and output files. The sampler computes each claim's topic at run time from keyword lists in `config/topics.yaml`, looks up `license` and `redistributable` in `config/licenses.yaml`, draws only in-scope claims, and writes all three fields into the candidate set. Editing either config file and re-running the sampler updates the candidate set without re-collecting any data. Dataset files may be downloaded from official mirrors when the primary source fails. All network requests share one rate limiter and one retry policy. Output is JSONL under `data/raw/`, which is gitignored.
+
+## Glossary
+
+- **Collection_Scripts**: The Python package under `scripts/collect/` containing all loaders, API clients, the tagger, the sampler and shared utilities.
+- **Dataset_Loader**: A Collection_Scripts module that downloads one claim dataset (SciFact, PUBHEALTH or HealthVer) from its official source or an official Mirror and normalizes it.
+- **Mirror**: An alternative download location for a dataset file, listed per dataset in configuration, on one of the hosts `github.com`, `raw.githubusercontent.com`, `drive.google.com`, `drive.usercontent.google.com` or `huggingface.co`.
+- **Claim_Record**: A normalized JSON object, as written by a Dataset_Loader, with exactly the fields `claim_id`, `claim_text`, `source_dataset`, `source_url` and `original_label`.
+- **License_Config**: The hand-maintained file `config/licenses.yaml`, which maps each source name to a license identifier and a boolean `redistributable` flag. Collection scripts validate its entries and copy them into the License_Manifest. The Sampler reads it at run time. The source name is the `source_dataset` value (`scifact`, `pubhealth`, `healthver`, `fact_check_api`) for claim sources, `dsld` for the DSLD_Client and `reddit` for the Reddit_Client.
+- **License_Manifest**: A JSONL file in `data/raw/` with one entry per downloaded source file or per output file of an API client. Each entry holds the file name, the source name, the license and the `redistributable` flag. Entries for downloaded dataset files also hold the URL actually used, the SHA-256 checksum and the download timestamp.
+- **Fact_Check_Client**: The Collection_Scripts module that queries the Google Fact Check Tools API.
+- **Fact_Check_Record**: A JSON object, as written by the Fact_Check_Client, with exactly the fields `claim_text`, `verdict`, `publisher`, `url` and `search_term`.
+- **Topic**: One of the values `supplements`, `nutrition`, `sleep`, `exercise` or `out_of_scope`, stored in the `topic` field of Candidate_Set records only. The values other than `out_of_scope` are the in-scope topics.
+- **Topic_Config**: The file `config/topics.yaml`, which lists, in priority order, each in-scope topic with its keywords. Only the Sampler (through the Topic_Tagger) reads it.
+- **Topic_Tagger**: The Collection_Scripts component, used by the Sampler at run time, that assigns a Topic to a `claim_text` using the Topic_Config.
+- **DSLD_Client**: The Collection_Scripts module that queries the NIH Dietary Supplement Label Database API, which requires no API key.
+- **Label_Ingredient_Record**: A JSON object holding `product_id`, `ingredient`, `amount` and `unit`.
+- **Reddit_Client**: The Collection_Scripts module that queries the Reddit Data API using an OAuth application.
+- **Reddit_Post_Record**: A JSON object holding `post_id`, `text`, `subreddit` and `created_date`.
+- **Sampler**: The Collection_Scripts module that draws the benchmark candidate set.
+- **Candidate_Set**: The JSONL output of the Sampler, containing 160 records. Each record has the Claim_Record fields plus `topic`, `license` and `redistributable`, which the Sampler computes or looks up at run time. Fact_Check_Records are mapped to this schema.
+- **Stratum**: A group of claims sharing the same `source_dataset` and normalized verdict category, used for stratified sampling.
+- **Raw_Output_Directory**: The directory `data/raw/`, excluded from version control.
+- **Rate_Limiter**: The shared component that spaces outgoing requests to stay within a configured requests-per-second limit.
+- **Retry_Policy**: The shared component that retries failed requests with exponential backoff. All Dataset_Loaders and API clients use this single Retry_Policy.
+- **Fixture**: A recorded HTTP response stored under the test directory and replayed by pytest.
+
+## Requirements
+
+### Requirement 1: Download and normalize claim datasets
+
+**User Story:** As a benchmark builder, I want SciFact, PUBHEALTH and HealthVer loaded from their official sources into one schema, so that I can sample across datasets consistently.
+
+#### Acceptance Criteria
+
+1. WHEN a Dataset_Loader is run, THE Dataset_Loader SHALL download each dataset file from the primary source URL configured for that dataset.
+2. THE Dataset_Loader SHALL send every request through the Rate_Limiter and the Retry_Policy defined in Requirement 7.
+3. WHEN a dataset file is parsed successfully, THE Dataset_Loader SHALL write one Claim_Record per claim as one line of JSONL in the Raw_Output_Directory.
+4. THE Dataset_Loader SHALL populate every Claim_Record with the non-empty string fields `claim_id`, `claim_text`, `source_dataset`, `source_url` and `original_label`, and SHALL NOT store the fields `topic`, `license` or `redistributable` in any Claim_Record.
+5. THE Dataset_Loader SHALL derive `claim_id` deterministically from `source_dataset` and the dataset's own claim identifier, so that two runs on the same source file produce identical `claim_id` values for the same claim, regardless of whether the primary URL or a Mirror was used, and no two claims in a dataset share a `claim_id`.
+6. THE Dataset_Loader SHALL copy the dataset's original label string into `original_label` byte-for-byte, without remapping, trimming or case changes.
+7. WHEN a dataset file is downloaded, THE Dataset_Loader SHALL append one entry to the License_Manifest containing the file name, the URL actually used (primary or Mirror), the license, the `redistributable` flag, the SHA-256 checksum (64 hexadecimal characters) and the download timestamp in UTC ISO 8601 format.
+8. IF the License_Config has no valid entry for a dataset (a non-empty string license identifier and a boolean `redistributable`), THEN THE Dataset_Loader SHALL exit with a non-zero status and an error message naming the dataset, before sending any download request, and without writing any Claim_Record or License_Manifest entry.
+9. IF a downloaded file cannot be parsed, THEN THE Dataset_Loader SHALL log the file name and the parse error, write no Claim_Records from that file, and exit with a non-zero status.
+10. IF a source row has a missing, null, or whitespace-only claim text, THEN THE Dataset_Loader SHALL skip the row, increment a skipped-row count, and log the skipped-row count per dataset when the run ends.
+11. FOR ALL Claim_Records written by a Dataset_Loader, serializing to JSON then parsing SHALL produce an equal Claim_Record (round-trip property).
+12. IF a request to the primary source URL fails under criterion 4 or criterion 5 of Requirement 7, THEN THE Dataset_Loader SHALL request each configured Mirror in configured order, through the Rate_Limiter and the Retry_Policy, until one download succeeds, and IF the primary source URL and every configured Mirror fail, THEN THE Dataset_Loader SHALL log the dataset name and the last failure reason, write no Claim_Records for that dataset, and exit with a non-zero status.
+13. WHERE Mirrors are configured for a dataset, THE Dataset_Loader SHALL read them as an ordered list of URLs whose hosts are each one of `github.com`, `raw.githubusercontent.com`, `drive.google.com`, `drive.usercontent.google.com` or `huggingface.co`.
+14. IF a configured Mirror URL has a host outside the list in criterion 13, THEN THE Dataset_Loader SHALL exit with a non-zero status and an error message naming the dataset and the host, before sending any request.
+15. THE Dataset_Loader SHALL set `source_url` of each Claim_Record to the URL actually used to download the file that contained the claim.
+16. THE Dataset_Loader SHALL NOT read the Topic_Config, and an invalid or missing Topic_Config SHALL NOT change the exit status or the output of the Dataset_Loader.
+
+### Requirement 2: Search the Google Fact Check Tools API
+
+**User Story:** As a benchmark builder, I want fact-checked health claims collected from the Google Fact Check Tools API, so that I have claims with published verdicts without storing article text.
+
+#### Acceptance Criteria
+
+1. WHEN the Fact_Check_Client is run, THE Fact_Check_Client SHALL search the API once for each configured search term, with the default terms `supplement`, `cure`, `detox`, `sleep` and `testosterone`.
+2. WHERE a search-term list of 1 to 50 terms, each 1 to 100 characters long, is supplied through configuration, THE Fact_Check_Client SHALL use that list in place of the default terms.
+3. WHEN the API returns a response with a next-page token, THE Fact_Check_Client SHALL request the next page until no token remains or 20 pages have been requested for that search term, whichever occurs first.
+4. THE Fact_Check_Client SHALL store for each review a Fact_Check_Record containing the fields `claim_text`, `verdict`, `publisher`, `url` and `search_term`, and SHALL NOT store the fields `topic`, `license` or `redistributable` in any Fact_Check_Record.
+5. THE Fact_Check_Client SHALL populate `claim_text` with the claim text, `verdict` with the textual rating, `publisher` with the publisher name and `url` with the review URL, and SHALL store no article body text.
+6. THE Fact_Check_Client SHALL omit the claimant name from stored records.
+7. WHEN a result contains multiple reviews, THE Fact_Check_Client SHALL write one Fact_Check_Record per review.
+8. IF the API returns an empty result set for a search term, THEN THE Fact_Check_Client SHALL log the term with a count of 0 and continue with the next term.
+9. THE Fact_Check_Client SHALL send every request through the Rate_Limiter and the Retry_Policy defined in Requirement 7.
+10. IF a review lacks a claim text, textual rating, publisher name or review URL, THEN THE Fact_Check_Client SHALL skip that review, log the search term and the missing field name, and continue processing the remaining reviews.
+11. IF a request fails under criterion 4 or criterion 5 of Requirement 7, THEN THE Fact_Check_Client SHALL log the search term and the failure reason, retain records already stored, continue with the next search term, and exit with a non-zero status after the last search term has been processed.
+12. THE Fact_Check_Client SHALL send the parameter `languageCode=en` on every search request, including every page request.
+13. IF the License_Config has no valid entry for `fact_check_api` (a non-empty string license identifier and a boolean `redistributable`), THEN THE Fact_Check_Client SHALL exit with a non-zero status and an error message naming `fact_check_api`, before sending any request and without writing any Fact_Check_Record.
+
+### Requirement 3: Tag claims with a topic at sampling time
+
+**User Story:** As a benchmark builder, I want claims tagged with a topic from keyword lists when I sample, so that the benchmark covers only supplement, nutrition, sleep and exercise claims and I can change the keywords without re-collecting data.
+
+#### Acceptance Criteria
+
+1. THE Topic_Tagger SHALL assign exactly one `topic` value, chosen from `supplements`, `nutrition`, `sleep`, `exercise` and `out_of_scope`, to every `claim_text` that the Sampler passes to the Topic_Tagger.
+2. THE Topic_Tagger SHALL read the Topic_Config, in which each of the topics `supplements`, `nutrition`, `sleep` and `exercise` appears exactly once with a list of 1 to 200 keywords, each keyword 1 to 100 characters long after trimming leading and trailing whitespace.
+3. THE Topic_Tagger SHALL compare keywords with `claim_text` only, and SHALL count a keyword as matched WHEN, ignoring letter case, `claim_text` contains the words of the keyword in order, with a run of one or more whitespace characters between consecutive words, with the last word optionally followed immediately by `s` or `es`, and with a non-alphanumeric character or the start or end of the text immediately before the first word and immediately after the last word including the optional suffix.
+4. WHEN no keyword of any in-scope topic matches `claim_text`, THE Topic_Tagger SHALL assign `out_of_scope`.
+5. WHEN keywords of more than one in-scope topic match `claim_text`, THE Topic_Tagger SHALL assign the matching topic that appears first in the Topic_Config file order.
+6. THE Topic_Tagger SHALL assign the same `topic` to the same `claim_text` under the same Topic_Config on every run, independent of record order, of the number of matching keywords, and of the order of keywords within a topic.
+7. IF the Topic_Config is missing, cannot be parsed, omits an in-scope topic, repeats a topic, names a topic other than the four in-scope topics, or contains an empty keyword list or an invalid keyword, THEN THE Sampler SHALL exit with a non-zero status and an error message naming the file and the problem, before writing the Candidate_Set or the summary file.
+8. THE Dataset_Loaders, THE Fact_Check_Client, THE DSLD_Client and THE Reddit_Client SHALL NOT read the Topic_Config, and a missing or invalid Topic_Config SHALL NOT cause any of them to exit with a non-zero status.
+9. THE Topic_Tagger SHALL satisfy these examples for the keyword `supplement`: the text "Supplements work" matches, the text "A supplement." matches, and the text "supplementary" does not match. For the keyword `box`, the text "Two boxes" matches and the text "boxed" does not match. For the keyword `vitamin d`, the text "VITAMIN   D helps" matches, the text "vitamin ds" matches, and the text "vitamin D3" does not match.
+
+### Requirement 4: Fetch NIH DSLD product labels
+
+**User Story:** As a pipeline developer, I want supplement label ingredients and doses from the NIH DSLD, so that dose-mismatch checks have label data.
+
+#### Acceptance Criteria
+
+1. WHEN the DSLD_Client is run, THE DSLD_Client SHALL fetch product labels from the official NIH DSLD API, which requires no API key, for each configured search query and complete each query's retrieval, including all pages, or report a failure for that query.
+2. THE DSLD_Client SHALL write one Label_Ingredient_Record per ingredient per product, with no duplicate records for the same product and ingredient within a single run.
+3. THE DSLD_Client SHALL populate `ingredient`, `amount` and `unit` from the label's ingredient data, store `ingredient` as a non-empty string of at most 255 characters, store `amount` as a non-negative number, and store `unit` as a string of at most 50 characters.
+4. IF a label ingredient has no amount or no unit, THEN THE DSLD_Client SHALL write the record with the missing field set to null.
+5. WHEN a response is paginated, THE DSLD_Client SHALL request subsequent pages until a page returns zero results or the total result count reported by the API has been retrieved.
+6. THE DSLD_Client SHALL send every request through the Rate_Limiter and the Retry_Policy defined in Requirement 7.
+7. IF a request fails under criterion 4 or criterion 5 of Requirement 7, THEN THE DSLD_Client SHALL stop fetching that query, report an error identifying the query and the failure, keep records already written, continue with the remaining queries, and exit with a non-zero status after the last query has been processed.
+8. FOR ALL Label_Ingredient_Records written by the DSLD_Client, serializing to JSON then parsing SHALL produce an equal record (round-trip property).
+9. WHEN the DSLD_Client writes an output file, THE DSLD_Client SHALL append one License_Manifest entry for that file with the source name `dsld`, and the license and `redistributable` flag copied from the License_Config entry for `dsld`.
+10. IF the License_Config has no valid entry for `dsld` (a non-empty string license identifier and a boolean `redistributable`), THEN THE DSLD_Client SHALL exit with a non-zero status and an error message naming `dsld`, before sending any request and without writing any record.
+
+### Requirement 5: Collect Reddit posts for user research
+
+**User Story:** As a researcher, I want posts from chosen subreddits that ask whether a health claim is legitimate, so that I can learn how people phrase their questions without identifying them.
+
+#### Acceptance Criteria
+
+1. WHEN the Reddit_Client is run, THE Reddit_Client SHALL authenticate to the Reddit Data API using the OAuth credentials of a registered application before issuing any query.
+2. WHEN the Reddit_Client is run, THE Reddit_Client SHALL query only the subreddits in a configurable subreddit list.
+3. IF the subreddit list is empty or not configured, THEN THE Reddit_Client SHALL exit with a non-zero status, a message that names the missing setting, and without querying Reddit or writing any Reddit_Post_Records.
+4. WHEN the Reddit_Client queries a subreddit, THE Reddit_Client SHALL select posts whose text matches at least one configurable phrase pattern, using case-insensitive matching, with the default patterns "is this legit" and "does X work", where X matches any non-empty text of 1 to 200 characters.
+5. WHEN the Reddit_Client stores a post, THE Reddit_Client SHALL store the fields `post_id`, `text`, `subreddit` and `created_date`, with `created_date` in UTC ISO 8601 date format (YYYY-MM-DD).
+6. THE Reddit_Client SHALL exclude usernames, author identifiers, profile links and flair from stored records.
+7. WHEN post text contains a user mention in the form `u/<name>` or `/u/<name>`, THE Reddit_Client SHALL replace each such mention with the placeholder `[user]` before storing.
+8. THE Reddit_Client SHALL write Reddit_Post_Records to a file separate from the claim and fact-check outputs.
+9. THE Reddit_Client SHALL use only official Reddit Data API endpoints and SHALL NOT fetch Reddit pages by web scraping.
+10. IF the Reddit API rejects the credentials, THEN THE Reddit_Client SHALL exit with a non-zero status and an authentication error message that excludes the credential values, without writing any Reddit_Post_Records.
+11. THE Reddit_Client SHALL send every request through the Rate_Limiter and the Retry_Policy defined in Requirement 7.
+12. IF a subreddit in the list does not exist or is inaccessible, THEN THE Reddit_Client SHALL skip that subreddit, report its name in a warning message, and continue with the remaining subreddits.
+13. IF a request fails under criterion 4 or criterion 5 of Requirement 7, THEN THE Reddit_Client SHALL stop collecting, keep any Reddit_Post_Records already written, and exit with a non-zero status and an error message naming the failure type.
+14. THE Reddit_Client SHALL read the setting `max_posts_per_subreddit`, an integer from 1 to 1000 with a default of 100.
+15. THE Reddit_Client SHALL read the setting `window_months`, an integer from 1 to 120 with a default of 12, and SHALL define the date window as the dates from the run date in UTC minus `window_months` calendar months (clamped to the last day of the target month) through the run date in UTC, both inclusive.
+16. WHEN a post matches a phrase pattern and its creation date in UTC lies outside the date window, THE Reddit_Client SHALL not store the post and SHALL not count the post toward `max_posts_per_subreddit`.
+17. WHILE collecting from a subreddit, THE Reddit_Client SHALL count each post that matches a phrase pattern and lies inside the date window, including posts skipped as already existing under Requirement 8, and SHALL stop collecting from that subreddit when the count reaches `max_posts_per_subreddit` or no further posts are available.
+18. IF `max_posts_per_subreddit` or `window_months` is not an integer or lies outside its allowed range, or a phrase pattern is empty or not a valid regular expression, THEN THE Reddit_Client SHALL exit with a non-zero status and an error message naming the setting, before sending any request, including the authentication request.
+19. WHEN the Reddit_Client writes an output file, THE Reddit_Client SHALL append one License_Manifest entry for that file with the source name `reddit`, and the license and `redistributable` flag copied from the License_Config entry for `reddit`.
+20. IF the License_Config has no valid entry for `reddit` (a non-empty string license identifier and a boolean `redistributable`), THEN THE Reddit_Client SHALL exit with a non-zero status and an error message naming `reddit`, before sending any request and without writing any Reddit_Post_Record.
+
+### Requirement 6: Read credentials from environment variables
+
+**User Story:** As a maintainer, I want all keys read from the environment, so that no secret is committed or logged.
+
+#### Acceptance Criteria
+
+1. THE Collection_Scripts SHALL read API keys, client IDs and client secrets only from environment variables.
+2. THE Collection_Scripts SHALL read the variables `GOOGLE_FACT_CHECK_API_KEY`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` and `REDDIT_USER_AGENT`, and SHALL require no environment variable for the Dataset_Loaders and the DSLD_Client.
+3. IF a variable required by the invoked script is unset, empty, or contains only whitespace, THEN THE Collection_Scripts SHALL exit with a non-zero status within 1 second, before sending any network request, and SHALL write a message to standard error that names every missing variable and does not include any value of any other variable.
+4. THE Collection_Scripts SHALL exclude the values of the variables listed in criterion 2 from log output, error messages and written records, including when a request fails or a response is echoed.
+5. THE Collection_Scripts SHALL list every environment variable they read in `.env.example`, one per line, with an empty value for the secret variables `GOOGLE_FACT_CHECK_API_KEY`, `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`, and with a non-secret placeholder value allowed for `REDDIT_USER_AGENT`.
+
+### Requirement 7: Rate limiting and retries
+
+**User Story:** As a maintainer, I want requests throttled and retried by one shared policy, so that runs respect API terms and survive transient failures.
+
+#### Acceptance Criteria
+
+1. THE Rate_Limiter SHALL keep outgoing requests to each API at or below a configured requests-per-second value, where the value is a number greater than 0 and at most 100, measured over any 1-second window.
+2. WHEN a request fails with a network timeout, a connection error or an HTTP status of 429 or 500 to 599, THE Retry_Policy SHALL retry the request using exponential backoff, with a configured maximum of 1 to 10 attempts (default 5, counting the initial request), an initial delay of 1 second, a delay multiplier of 2 for each retry, and a maximum delay of 60 seconds between attempts.
+3. WHEN an API response includes a `Retry-After` header, THE Retry_Policy SHALL wait at least the stated duration, capped at 300 seconds, before the next attempt, and SHALL use the longer of the stated duration and the backoff delay.
+4. IF a request still fails after the maximum number of attempts, THEN THE Collection_Scripts SHALL log the failing endpoint and the last status or error type, preserve records already written without truncation or rollback, apply the source-specific failure handling defined in Requirements 1, 2, 4 and 5, and exit with a non-zero status when the run ends.
+5. IF an API returns an HTTP status of 400 to 499 other than 429, THEN THE Retry_Policy SHALL fail the request without retrying, and THE Collection_Scripts SHALL handle the failure as defined in criterion 4.
+6. THE Collection_Scripts SHALL apply a configured request timeout of 1 to 120 seconds (default 30) to every outgoing request.
+7. IF a `Retry-After` header value exceeds 300 seconds, THEN THE Retry_Policy SHALL stop retrying that request and THE Collection_Scripts SHALL treat the request as failed under criterion 4.
+
+### Requirement 8: Idempotent runs
+
+**User Story:** As a maintainer, I want reruns to skip records already collected, so that interrupted runs resume and repeated runs create no duplicates.
+
+#### Acceptance Criteria
+
+1. WHEN a collection script starts, THE Collection_Scripts SHALL read the existing output file and build the set of record keys already stored.
+2. IF the output file does not exist or is empty when a collection script starts, THEN THE Collection_Scripts SHALL start with an empty set of stored keys and create the output file on the first write.
+3. WHEN a record's key is already stored, THE Collection_Scripts SHALL skip the record and not write it again.
+4. THE Collection_Scripts SHALL define the record key as `claim_id` for Claim_Records, the SHA-256 hash of `claim_text`, `publisher` and `url` for Fact_Check_Records, the pair of `product_id` and `ingredient` for Label_Ingredient_Records, and `post_id` for Reddit_Post_Records.
+5. WHEN a script is run twice with identical source data, THE Collection_Scripts SHALL write 0 records during the second run and leave the output file byte-identical to its state after the first run.
+6. WHEN a new record is written, THE Collection_Scripts SHALL append the record to the output file as one complete line terminated by a newline character, so that an interrupted run leaves no partial line.
+7. IF the existing output file contains a line that cannot be parsed as a valid record, THEN THE Collection_Scripts SHALL log the 1-based line number of that line, exclude it from the set of stored keys, leave the line unchanged in the output file, and continue with the remaining lines.
+8. WHEN a script finishes, THE Collection_Scripts SHALL log the counts of records written, skipped as existing, and skipped as invalid.
+9. THE Collection_Scripts SHALL define every record key without using any value from the Topic_Config or the License_Config, and SHALL write no field derived from either file (`topic`, `license`, `redistributable`) into any Claim_Record, Fact_Check_Record, Label_Ingredient_Record or Reddit_Post_Record.
+
+### Requirement 9: JSONL output location
+
+**User Story:** As a maintainer, I want all raw data in one ignored directory, so that downloaded data never enters the repository.
+
+#### Acceptance Criteria
+
+1. WHEN a Collection_Script writes an output file, THE Collection_Scripts SHALL write the file under the Raw_Output_Directory in JSONL format, with exactly one JSON object per line, each line terminated by a newline character, encoded as UTF-8.
+2. IF the Raw_Output_Directory does not exist when a Collection_Script starts, THEN THE Collection_Scripts SHALL create it, including any missing parent directories, before writing any output file.
+3. IF the Raw_Output_Directory cannot be created or written to, THEN THE Collection_Scripts SHALL exit with a non-zero exit status, report an error indicating the directory path and the cause, and write no output files elsewhere.
+4. THE repository `.gitignore` SHALL contain an entry that causes `git status` to report no untracked files for any file placed inside the Raw_Output_Directory, except the `.gitkeep` placeholder file.
+5. WHERE an output directory is supplied through configuration, THE Collection_Scripts SHALL write all output files to that directory in place of the default Raw_Output_Directory and SHALL write no output files to the default directory.
+
+### Requirement 10: Stratified benchmark candidate sampling
+
+**User Story:** As a benchmark builder, I want a reproducible stratified sample of 160 in-scope claims, so that I can label a balanced "dataset" slice.
+
+#### Acceptance Criteria
+
+1. WHEN the Sampler is run, THE Sampler SHALL read all Claim_Records and Fact_Check_Records from the Raw_Output_Directory and write a Candidate_Set of exactly 160 records, except as defined in criterion 12.
+2. THE Sampler SHALL allocate the 160 records across Strata in proportion to the configured allocation weights, with equal weights across Strata by default, rounding each allocation to a whole number using largest-remainder rounding so that the allocations sum to exactly 160.
+3. THE Sampler SHALL define each Stratum as a unique pair of `source_dataset` and a normalized verdict category, where the category is mapped from `original_label` or, for Fact_Check_Records, from `verdict`, and is one of a fixed set of categories defined in configuration.
+4. IF a record's `original_label` or `verdict` cannot be mapped to a configured verdict category, THEN THE Sampler SHALL exclude the record from the Candidate_Set and report the count of excluded unmapped records in the summary file.
+5. THE Sampler SHALL map each Fact_Check_Record to the Claim_Record schema, setting `source_dataset` to `fact_check_api`, `claim_id` to the SHA-256 hash defined as the record key in Requirement 8 criterion 4, `original_label` to the verdict and `source_url` to the review URL.
+6. WHEN the same inputs, the same configuration and the same random seed are supplied, THE Sampler SHALL produce a byte-identical Candidate_Set, with records in the same order.
+7. THE Sampler SHALL read the random seed from a configurable setting and SHALL record the seed value used in the output header file, with a default seed of 42 when none is configured.
+8. THE Sampler SHALL exclude Reddit_Post_Records from the Candidate_Set.
+9. THE Sampler SHALL remove records with duplicate `claim_text` after lowercasing, collapsing consecutive whitespace to a single space, and trimming leading and trailing whitespace, keeping the first occurrence in input order, after the exclusions in criteria 4, 14 and 15 and before drawing.
+10. THE Sampler SHALL include every record whose `source_dataset` has a valid License_Config entry, regardless of the value of `redistributable`, because filtering records for publication happens in a later step outside the Sampler.
+11. IF a Stratum contains fewer records than its allocation, THEN THE Sampler SHALL take all records in that Stratum and redistribute the shortfall across the remaining Strata in proportion to their allocation weights, repeating until the allocation is filled or no Stratum has unselected records remaining.
+12. IF the in-scope records available after the exclusions in criteria 4, 14 and 15 and the deduplication in criterion 9 total fewer than 160, THEN THE Sampler SHALL write all of those records to the Candidate_Set, write the summary file, and exit with a non-zero status and an error message stating the shortfall as a number of records, where records with topic `out_of_scope` are not counted as available.
+13. WHEN the Sampler finishes writing the Candidate_Set, THE Sampler SHALL write a summary file reporting the record count for each Stratum, including Strata with a count of 0, the record count for each of the topics `supplements`, `nutrition`, `sleep` and `exercise`, including topics with a count of 0, the total count, the count of excluded `out_of_scope` records, the count of excluded invalid records, and for each `source_dataset` in the Candidate_Set the `license` and `redistributable` values used.
+14. THE Sampler SHALL assign each record a `topic` at run time by applying the Topic_Tagger to its `claim_text`, SHALL draw records only from records whose `topic` is one of `supplements`, `nutrition`, `sleep` or `exercise`, and SHALL exclude every record whose `topic` is `out_of_scope`.
+15. IF a line read from the Raw_Output_Directory cannot be parsed as a record, or a record lacks a non-empty `claim_text` or a non-empty `source_dataset`, THEN THE Sampler SHALL exclude the record from the Candidate_Set and count it as an invalid record in the summary file.
+16. THE Sampler SHALL write every Candidate_Set record with the Claim_Record fields plus `topic`, `license` and `redistributable`, where `topic` is the run-time topic under criterion 14 and `license` and `redistributable` are looked up in the License_Config by the record's `source_dataset` at run time.
+17. WHEN the Topic_Config or the License_Config is edited and the Sampler is run again on the same files in the Raw_Output_Directory, THE Sampler SHALL reflect the edited values in the `topic`, `license` and `redistributable` fields of the new Candidate_Set, SHALL apply the edited Topic_Config to decide which records are in scope and therefore eligible for drawing, and SHALL send no network request and require no collection script to run.
+18. IF a Claim_Record or Fact_Check_Record read by the Sampler has a `source_dataset` without a valid License_Config entry (a non-empty string license identifier and a boolean `redistributable`), or the License_Config is missing or cannot be parsed, THEN THE Sampler SHALL exit with a non-zero status and an error message naming the file or the `source_dataset`, before writing the Candidate_Set or the summary file.
+
+### Requirement 11: Safety and privacy constraints
+
+**User Story:** As the product owner, I want collection to follow the project's safety rules, so that the data judges claims and never identifies people.
+
+#### Acceptance Criteria
+
+1. WHEN the Collection_Scripts write an output record, THE Collection_Scripts SHALL omit creator names, usernames, user handles, profile URLs and author identifiers from that record, so that 0 records in any output file contain these fields.
+2. IF a source record contains creator names, usernames, user handles, profile URLs or author identifiers, THEN THE Collection_Scripts SHALL discard those values before writing, and SHALL still write the remaining permitted fields of that record.
+3. WHEN the Collection_Scripts write an output record, THE Collection_Scripts SHALL store only extracted claim text, verdicts, label data, post text, and the source fields defined for that record type, and SHALL store no `topic`, `license` or `redistributable` field.
+4. IF a source record includes a full article page body or the original media of a post (image, video or audio), THEN THE Collection_Scripts SHALL exclude that content from the written record, and SHALL write 0 bytes of media content to disk.
+5. WHEN the Collection_Scripts send a request, THE Collection_Scripts SHALL send it only to the official API and dataset hosts configured for the source being collected and, for a Dataset_Loader, to the Mirror hosts configured for that dataset, where Mirror hosts are limited to those listed in Requirement 1 criterion 13.
+6. WHEN a collection script writes an output file, THE Collection_Scripts SHALL record the source name, the license identifier and the `redistributable` flag from the License_Config in the License_Manifest entry for that file, and WHEN the Sampler writes the Candidate_Set, THE Sampler SHALL record the `license` and `redistributable` values in each Candidate_Set record under Requirement 10 criterion 16.
+7. IF a request target host is not in the configured host list of the current source, THEN THE Collection_Scripts SHALL block the request, SHALL report an error identifying the blocked host, and SHALL continue with the remaining configured sources.
+8. IF the License_Config is missing or cannot be parsed, or has no valid entry (a non-empty string `license` and a boolean `redistributable`) for a source that the invoked collection script collects, THEN THE Collection_Scripts SHALL exit with a non-zero status and an error message naming the file or the source, before sending any request and without writing any record.
+
+### Requirement 12: Offline automated tests
+
+**User Story:** As a developer, I want tests that run without a network, so that CI is fast and deterministic.
+
+#### Acceptance Criteria
+
+1. THE Collection_Scripts test suite SHALL use pytest and replay recorded Fixtures for every HTTP interaction.
+2. IF a test attempts to open a real network connection, THEN THE Collection_Scripts test suite SHALL fail that test with an error identifying the attempted host, and SHALL send no network traffic.
+3. THE Collection_Scripts test suite SHALL contain at least one passing test for each of the following components: every Dataset_Loader, the Fact_Check_Client, the DSLD_Client, the Reddit_Client, the Topic_Tagger, the Rate_Limiter, the Retry_Policy and the Sampler.
+4. WHEN a Fixture returns HTTP status 429 on the first request and 200 on the second request, THE Collection_Scripts test suite SHALL verify for each of the Fact_Check_Client, the DSLD_Client and the Reddit_Client that the client makes exactly 2 requests and returns the data from the 200 response.
+5. WHEN each script is run twice in succession against the same Fixtures and the same storage, THE Collection_Scripts test suite SHALL verify that the second run writes 0 new records and leaves the stored record count unchanged from after the first run.
+6. WHEN the Reddit_Client processes a Fixture that contains author fields and `u/` mentions, THE Collection_Scripts test suite SHALL verify that none of the resulting Reddit_Post_Records contains any username from that Fixture in any field.
+7. WHEN the Sampler runs 2 or more times with the same seed and the same input, THE Collection_Scripts test suite SHALL verify that every run returns a Candidate_Set with the same members in the same order.
+8. THE Collection_Scripts test suite SHALL verify that no stored Fixture contains an API key, token, password, Authorization header value, email address or Reddit username.
+9. THE Collection_Scripts test suite SHALL complete its full run with no network access within 60 seconds on the CI runner.
+10. THE Collection_Scripts test suite SHALL verify that the Topic_Tagger matches keywords case-insensitively, assigns `out_of_scope` when no keyword matches, assigns the first matching topic in Topic_Config file order when keywords of several topics match (using one Topic_Config and a second Topic_Config with the topic order swapped, and checking that the results differ accordingly), assigns the same topic across 2 or more runs on the same input, and satisfies every example in Requirement 3 criterion 9, including that `supplement` matches "Supplements work" and does not match "supplementary".
+11. WHEN a collection script is run once, the Topic_Config or the License_Config is then changed to different values (the License_Config entry for the source remaining valid), and the script is run a second time against the same Fixtures, THE Collection_Scripts test suite SHALL verify that the second run writes 0 records and leaves the output file byte-identical to its state after the first run.
+12. WHEN the Sampler runs on an input containing records of every topic including `out_of_scope`, THE Collection_Scripts test suite SHALL verify that the Candidate_Set contains 0 records with topic `out_of_scope`, that the per-topic counts in the summary file add up to the Candidate_Set total, and that the shortfall error counts only in-scope records.
+13. WHEN the License_Config lacks the entry for a source, THE Collection_Scripts test suite SHALL verify for each Dataset_Loader, the Fact_Check_Client, the DSLD_Client and the Reddit_Client that the script exits with a non-zero status naming the source, sends 0 requests and writes 0 records, and WHEN the entry is present, SHALL verify that `license` and `redistributable` in the License_Manifest entries equal the configured values. WHEN the License_Config lacks the entry for a `source_dataset` present in the raw input, THE test suite SHALL verify that the Sampler exits with a non-zero status naming the `source_dataset` and writes no Candidate_Set, and WHEN the entry is present, SHALL verify that `license` and `redistributable` in every Candidate_Set record equal the configured values.
+14. WHEN a Fixture returns a failing status for the primary URL on every attempt and 200 for the first Mirror, THE Collection_Scripts test suite SHALL verify that the Dataset_Loader writes the Claim_Records, and that `source_url` and the License_Manifest entry name the Mirror URL, and SHALL verify that a Mirror URL on a host outside the allowed list makes the Dataset_Loader exit with a non-zero status before any request.
+15. THE Collection_Scripts test suite SHALL verify that every Fact_Check_Client search request, including page requests after the first, contains `languageCode=en`.
+16. THE Collection_Scripts test suite SHALL verify that the Reddit_Client does not store posts outside the date window, stops a subreddit at `max_posts_per_subreddit` counting posts skipped as already existing, and exits with a non-zero status naming the setting, before any request, for a `max_posts_per_subreddit` of 0 and of 1001 and for a `window_months` of 0.
+17. THE Collection_Scripts test suite SHALL verify that `.env.example` lists `GOOGLE_FACT_CHECK_API_KEY`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` and `REDDIT_USER_AGENT`, with an empty value for the first three, and lists no `DSLD_API_KEY`.
+18. THE Collection_Scripts test suite SHALL verify that every Claim_Record written by each Dataset_Loader and every Fact_Check_Record written by the Fact_Check_Client contains exactly the fields defined in the glossary and contains no `topic`, `license` or `redistributable` field.
+19. WHEN the Topic_Config or the License_Config fixture is changed and the Sampler is re-run on the same raw files with network access disabled, THE Collection_Scripts test suite SHALL verify that the `topic`, `license` and `redistributable` values, and the set of in-scope records eligible for drawing, in the new Candidate_Set follow the changed fixture, and that 0 requests were attempted.
+20. WHEN the Topic_Config fixture is invalid, THE Collection_Scripts test suite SHALL verify that the Sampler exits with a non-zero status naming the file and writes no Candidate_Set, and that each collection script run against the same Fixtures with the same invalid Topic_Config still succeeds.
