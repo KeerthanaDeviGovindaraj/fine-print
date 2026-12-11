@@ -1,0 +1,6 @@
+claim_id	claim	explanation	label
+5001	"Quoted claim with a tab:	here and a
+newline inside."	Note one.	true
+5002	Plain claim after the quoted row.	Note two.	false
+5003	Wrong column count row.	true
+5004	Claim with a stray "quote inside.	Note four.	mixture

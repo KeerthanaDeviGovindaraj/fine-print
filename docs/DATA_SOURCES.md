@@ -14,10 +14,12 @@ Every source, how it's used, and its license. **Confirm each license before inge
 | PUBHEALTH | Benchmark claims | Check license | |
 | HealthVer | Benchmark claims | Check license | |
 | Google Fact Check Tools API | Fact-checked claims | API key + API terms; store claim and verdict, link to articles | |
-| Reddit Data API | User research only | Registered app, rate limits, terms; usernames dropped | |
+| Reddit Data API | **Unavailable.** Needs manual approval under Reddit's Responsible Builder Policy; see [ADR 0005](decisions/0005-reddit-api-unavailable.md). The client code stays in `scripts/collect/`, disabled by default (`--enable` required) | Registered app, rate limits, terms; usernames dropped, if ever enabled | |
+| Manual user research | Replaces Reddit: threads and app reviews read by hand (see [research/README.md](research/README.md)) | No usernames or profile links recorded; paraphrase only | |
 
 ## Rules
 
 - No scraping of social platforms. Real-world claims are copied by hand, without creator names.
+- The benchmark and the Sampler never use Reddit data.
 - Raw downloads live in `data/` (gitignored), never in the repo.
 - The published benchmark includes only slices whose licenses allow redistribution; other slices ship as IDs plus a rebuild script.

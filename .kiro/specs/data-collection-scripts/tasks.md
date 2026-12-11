@@ -32,13 +32,13 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 
 - [x] 2. Record models, IDs and idempotent storage
   - [x] 2.1 Implement `common/records.py` and `common/ids.py`
-    - Frozen dataclasses `ClaimRecord` (including `label_source`), `FactCheckRecord`, `LabelIngredientRecord`, `RedditPostRecord`, `LicenseManifestEntry`, `CandidateRecord`
+    - Frozen dataclasses `ClaimRecord` (including `label_source`), `FactCheckRecord`, `LabelIngredientRecord` (`product_id`, `ingredient`, `amount`, `unit`, `unit_raw`, `amount_disclosed`; update the existing four-field record), `RedditPostRecord`, `LicenseManifestEntry`, `CandidateRecord`
     - `to_json_line` / `from_json_line` helpers (UTF-8, one object per line, single trailing newline)
     - `derive_claim_id(dataset_name, native_id)` and the fact-check key `sha256(claim_text|publisher|url)`
     - _Requirements: 1.4, 1.5, 1.11, 4.8, 8.4, 9.1, 10.5_
 
   - [x] 2.2 Write property test for record JSON round trip
-    - File: `scripts/tests/test_property_roundtrip.py`
+    - File: `scripts/tests/test_property_roundtrip.py`; the Label_Ingredient_Record generator covers null `amount`/`unit`/`unit_raw` and `amount_disclosed` false
     - **Property 1: Record JSON round trip**
     - **Validates: Requirements 1.11, 4.8, 9.1, 10.16**
 
@@ -114,35 +114,38 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 - [x] 6. Dataset loaders
   - [x] 6.1 Implement `common/dataset_loader.py` (`BaseDatasetLoader`)
     - Parameterize the base class by an ordered list of `SourceFile(name, primary_url, mirrors)` per dataset, a constant `label_source` and a `parse(source_file_name, raw_bytes)` per dataset; all Source_Files of a dataset write to one output file
-    - Run order: license check (before any request and before reading any local file), mirror host validation for every Source_File, `--from-file` resolution (match by file name, error on unmatched Source_Files or unknown names, no mixing of downloaded and local files), obtain bytes for every Source_File (local read, or primary download with mirror fallback), SHA-256 and timestamp per file, parse every file, then write (all-or-nothing): row filtering with skipped-row count, `ClaimRecord` writing via `JsonlStore`, one manifest entry per Source_File, skipped-count log
+    - Run order: license check (before any request and before reading any local file), mirror host validation for every Source_File, `--from-file` resolution (match by file name, error on unmatched Source_Files or unknown names, no mixing of downloaded and local files), obtain bytes for every Source_File (local read, or primary download with mirror fallback), SHA-256 and timestamp per file, parse every file, then write (all-or-nothing): row filtering that counts each skipped row under one Skip_Reason (`malformed_row`, `empty_claim_text`, `empty_label`), `ClaimRecord` writing via `JsonlStore`, one manifest entry per Source_File
+    - Add `SkipCounts` and `LoadResult` (`written`, `skipped_existing`, `skipped_rows` equal to `skips.total`, `skips`, `written_per_file`, `label_counts`) as in the design, and `log_run_report(result)` that writes the Run_Report once at the end: one Skip_Summary line with all three reason counts (zero counts shown), one line with records written per Source_File (with the difference to an optional configured `expected_rows`, no exit status change), and a hook for dataset-specific lines; emit no per-row warning
     - `source_url` set to the URL actually used, or to the original primary URL for a Local_File; manifest `url` follows the same rule and the checksum comes from the bytes read; `original_label` copied verbatim where the dataset has a claim-level label; `label_source` written on every record; never imports `topic_config` or `verdict_config`
     - CLI plumbing shared by all scripts (`--config-dir`, `--output-dir`, repeatable `--from-file`, non-zero exit on typed errors)
-    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.12, 1.13, 1.14, 1.15, 1.16, 1.22, 1.24, 1.25, 1.26, 1.27, 1.28, 1.29, 1.30, 1.31, 1.32, 3.8, 9.5_
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.12, 1.13, 1.14, 1.15, 1.16, 1.22, 1.24, 1.25, 1.26, 1.27, 1.28, 1.29, 1.30, 1.31, 1.32, 1.34, 1.35, 1.36, 1.38, 3.8, 9.5_
 
   - [x] 6.2 Implement `scifact.py`, `pubhealth.py` and `healthver.py`
     - Per-dataset Source_Files with primary URLs and ordered mirrors, `parse`, `native_id`, `claim_text`, `original_label`, and `main()` entry points matching `[project.scripts]`
     - SciFact: Source_Files `claims_train.jsonl` and `claims_dev.jsonl` only (test claims skipped), `label_source = "derived"`, and the pure function `derive_scifact_label(evidence)` implementing the Evidence_Label_Rule (empty gives `NOT_ENOUGH_INFO`, one value gives that value, both give `CONTRADICT,SUPPORT`); claims with empty evidence are kept
-    - PUBHEALTH: one Source_File, `label_source = "verbatim"`; rows are not filtered by label (labels outside true/false/mixture/unproven are kept verbatim and the Sampler's verdict mapping excludes them); at the end of the run the loader logs a sorted label-to-count mapping of the undocumented labels (`<empty>` for a missing label, which the base class skips) through the base class `log_run_summary` hook
+    - PUBHEALTH: one Source_File (or one per split if the source has split files; `expected_rows` is left unset until the published split sizes are verified from the dataset README or paper), `label_source = "verbatim"`; parse the TSV with `csv.reader` and tab delimiter using proper quoting (never `QUOTE_NONE`) so quoted fields with tabs or newlines stay in one row, and treat a row with the wrong column count as `malformed_row`; rows are not filtered by label value (labels outside true/false/mixture/unproven are kept verbatim and the Sampler's verdict mapping excludes them); a whitespace-only label is an empty label (`empty_label`, skipped); the undocumented-label counts go into `LoadResult.label_counts` and the Run_Report through the base class hook, not into a separate log call
+    - SciFact and HealthVer: unreadable rows or lines are `malformed_row` (HealthVer also applies `empty_label`)
     - HealthVer: Source_Files `healthver_train.csv`, `healthver_dev.csv` and `healthver_test.csv`, each with its own mirrors, all written to `healthver.jsonl`, `label_source = "verbatim"`
-    - _Requirements: 1.1, 1.3, 1.4, 1.5, 1.6, 1.15, 1.17, 1.18, 1.19, 1.20, 1.21, 1.22, 1.23_
+    - _Requirements: 1.1, 1.3, 1.4, 1.5, 1.6, 1.15, 1.17, 1.18, 1.19, 1.20, 1.21, 1.22, 1.23, 1.33, 1.34, 1.35, 1.37_
 
   - [x]* 6.3 Write loader tests with recorded fixtures
     - Create fixtures under `scripts/tests/fixtures/{scifact,pubhealth,healthver}/` (`sample.*`, `corrupt.*`; SciFact train and dev claim files with empty, single-label and both-label evidence; HealthVer `healthver_train.csv`, `healthver_dev.csv`, `healthver_test.csv`)
-    - File: `scripts/tests/test_loaders.py` with `test_<dataset>_loader_writes_records`, `test_loader_original_label_verbatim` (PUBHEALTH and HealthVer, `label_source` verbatim), `test_loader_skips_blank_claim_rows`, `test_loader_unparseable_file_exits_nonzero`, `test_loader_mirror_fallback`, `test_loader_all_sources_fail`, `test_loader_manifest_entry`, `test_loader_rejects_disallowed_mirror_host`, `test_loader_ignores_topic_and_verdict_config`, and a license-missing test per loader
+    - File: `scripts/tests/test_loaders.py` with `test_<dataset>_loader_writes_records`, `test_loader_original_label_verbatim` (PUBHEALTH and HealthVer, `label_source` verbatim), `test_loader_skips_blank_claim_rows`, `test_loader_skip_reasons_and_single_report_line` (whitespace-only label, whitespace-only claim text, unreadable row; exactly one Skip_Summary line with zero counts shown; total equals `LoadResult.skipped_rows`; no per-row warning), `test_loader_unparseable_file_exits_nonzero`, `test_loader_mirror_fallback`, `test_loader_all_sources_fail`, `test_loader_manifest_entry`, `test_loader_rejects_disallowed_mirror_host`, `test_loader_ignores_topic_and_verdict_config`, and a license-missing test per loader
+    - PUBHEALTH parsing and report tests: `test_pubhealth_quoted_tab_and_newline_one_row` (fixture `quoted_fields.tsv` with a quoted field holding a tab and a newline stays one row; a wrong-column-count row is `malformed_row`) and `test_pubhealth_run_report_labels_and_split_counts` (sorted undocumented-label counts and records written per Source_File in the Run_Report; configured `expected_rows` reports a difference without changing the exit status; no published split sizes asserted in tests)
     - SciFact derived-label tests: `test_scifact_derived_label_examples` (no evidence, one label also across several documents, both labels in either order, `label_source` derived), `test_derive_scifact_label`, `test_scifact_skips_test_claims`
     - HealthVer multi-file tests: `test_healthver_three_splits_one_output_three_manifest_entries` (one `healthver.jsonl`, one manifest entry per file with file name, URL used, license, `redistributable`, SHA-256, timestamp) and `test_healthver_one_file_fails_writes_nothing` (no records, no manifest entries, non-zero exit)
     - `--from-file` tests (offline, socket guard active): `test_<dataset>_from_file_no_requests` (one per dataset), `test_from_file_source_url_manifest_and_claim_id` (original primary URL as `source_url` and manifest `url`, checksum of local bytes, `claim_id` equal to the downloaded case), `test_from_file_license_checked_first_and_missing_file`, `test_healthver_from_file_matching` (repeatable, matched by name, only some files, unknown file name)
-    - _Requirements: 1.1 to 1.32, 3.8, 10.23, 11.8, 12.3, 12.13, 12.14, 12.18, 12.20, 12.21, 12.22, 12.23, 12.24, 12.25_
+    - _Requirements: 1.1 to 1.38, 3.8, 10.23, 11.8, 12.3, 12.13, 12.14, 12.18, 12.20, 12.21, 12.22, 12.23, 12.24, 12.25, 12.29, 12.30, 12.31_
 
 - [x] 7. Fact Check client
   - [x] 7.1 Implement `fact_check.py`
-    - `FactCheckClient.run` with default and custom search terms (1 to 50 terms, 1 to 100 chars), `languageCode=en` on every page request, 20-page limit, review skipping with logged field name, claimant and article text omitted, empty-term logging, per-term failure handling with non-zero exit at the end, key `sha256(claim_text|publisher|url)`, license check, `require_env` for `GOOGLE_FACT_CHECK_API_KEY`, and `main()`
-    - _Requirements: 2.1 to 2.13, 6.2, 6.3, 6.4, 7.4, 11.1, 11.4_
+    - `FactCheckClient.run` with default and custom search terms (1 to 50 terms, 1 to 100 chars), `languageCode=en` on every page request, per-term page limit `max_pages` (`--max-pages`, integer 1 to 20, default 20; invalid values exit with status 2 naming `max_pages` before any request, via `parse_max_pages`), review skipping with logged field name, claimant and article text omitted, empty-term logging, per-term failure handling with non-zero exit at the end, key `sha256(claim_text|publisher|url)`, license check, `require_env` for `GOOGLE_FACT_CHECK_API_KEY`, and `main()`
+    - _Requirements: 2.1 to 2.14, 6.2, 6.3, 6.4, 7.4, 11.1, 11.4_
 
   - [x]* 7.2 Write Fact Check client tests
     - Fixtures under `scripts/tests/fixtures/fact_check/` (`multi_review.json`, `with_claimant.json`, `page1.json`, `page2.json`, `empty.json`); the 429-then-200 fixtures are created by required task 7.3 and not needed here
-    - File: `scripts/tests/test_fact_check.py` covering `test_fact_check_maps_reviews`, `..._omits_claimant_and_article_text`, `..._paging_and_language_code`, `..._page_limit_20`, `..._default_and_custom_terms`, `..._empty_result_logged`, `..._failure_continues_and_exits_nonzero`
-    - _Requirements: 2.1 to 2.12, 12.3, 12.15, 12.18_
+    - File: `scripts/tests/test_fact_check.py` covering `test_fact_check_maps_reviews`, `..._omits_claimant_and_article_text`, `..._paging_and_language_code`, `..._page_limit_default_20`, `..._max_pages_1`, `..._max_pages_invalid` (0, 21 and a non-integer fail before any request), `..._default_and_custom_terms`, `..._empty_result_logged`, `..._failure_continues_and_exits_nonzero`
+    - _Requirements: 2.1 to 2.12, 2.14, 12.3, 12.15, 12.18, 12.35_
 
   - [x] 7.3 Write Fact Check 429-then-200 test (required)
     - Create the fixtures `scripts/tests/fixtures/fact_check/rate_limited_429.json` and `success_200.json` (optional task 7.2 does not need them)
@@ -151,13 +154,14 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 
 - [x] 8. DSLD client
   - [x] 8.1 Implement `dsld.py`
-    - `DsldClient.run` with paging until an empty page or the reported total, one `LabelIngredientRecord` per product and ingredient with null `amount`/`unit` when absent, key `(product_id, ingredient)`, per-query failure handling with non-zero exit at the end, license check, manifest entry per output file, and `main()`
-    - _Requirements: 4.1 to 4.7, 4.9, 4.10, 6.2, 7.4_
+    - `DsldClient.run` with paging until an empty page or the reported total, one `LabelIngredientRecord` per product and ingredient built by the pure function `build_ingredient_record` (unit `NP` gives null `amount` and `unit`, `unit_raw` `NP`, `amount_disclosed` false; any other record has `amount_disclosed` true and `unit_raw` equal to the API unit string, or null when absent), key `(product_id, ingredient)`, per-query failure handling with non-zero exit at the end, license check, manifest entry per output file, and `main()`
+    - Live paging verification against the real API is a manual smoke check, not a pytest test
+    - _Requirements: 4.1 to 4.7, 4.9 to 4.12, 6.2, 7.4_
 
   - [x]* 8.2 Write DSLD client tests
     - Fixtures under `scripts/tests/fixtures/dsld/` (`page1.json`, `page2.json`, `empty.json`, `duplicates_and_missing.json`); the 429-then-200 fixtures are created by required task 8.3 and not needed here
-    - File: `scripts/tests/test_dsld.py` covering `test_dsld_writes_ingredients`, `test_dsld_dedup_and_null_fields`, `test_dsld_failure_continues_and_exits_nonzero`, `test_dsld_manifest_and_license`
-    - _Requirements: 4.1 to 4.10, 12.3_
+    - File: `scripts/tests/test_dsld.py` covering `test_dsld_writes_ingredients`, `test_dsld_dedup_and_null_fields`, `test_dsld_failure_continues_and_exits_nonzero`, `test_dsld_manifest_and_license`, and `test_dsld_np_unit_and_unit_raw` (fixture `fixtures/dsld/np_unit.json`: an `NP` ingredient gives null `amount` and `unit`, `unit_raw` `NP`, `amount_disclosed` false; a normal unit and a missing unit give `amount_disclosed` true; exact six fields; JSON round trip)
+    - _Requirements: 4.1 to 4.12, 12.3, 12.18, 12.32_
 
   - [x] 8.3 Write DSLD 429-then-200 test (required)
     - Create the fixtures `scripts/tests/fixtures/dsld/rate_limited_429.json` and `success_200.json` (optional task 8.2 does not need them)
@@ -166,14 +170,15 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 
 - [x] 9. Reddit client
   - [x] 9.1 Implement `reddit.py`
-    - Settings validation before any request (subreddit list, `max_posts_per_subreddit` 1 to 1000 default 100, `window_months` 1 to 120 default 12, regex validity), license check, `require_env` for the three Reddit variables, OAuth with credential-free error messages, calendar-month window with end-of-month clamping, default phrase patterns, `u/<name>` and `/u/<name>` replacement with `[user]`, identity fields excluded, per-subreddit counting that includes already-stored posts, skipping inaccessible subreddits, failure handling, separate output file, manifest entry, and `main()`
+    - Disabled by default: `main(argv)` takes the flag `--enable` (default off) and, without it, exits non-zero with a message that points to `docs/decisions/0005-reddit-api-unavailable.md`, before settings validation, the license check, `require_env` and the OAuth call, sending no request and writing no record or manifest entry; the `RedditClient` class has no such flag; the client is in no default or aggregate run
+    - With `--enable`: settings validation before any request (subreddit list, `max_posts_per_subreddit` 1 to 1000 default 100, `window_months` 1 to 120 default 12, regex validity), license check, `require_env` for the three Reddit variables, OAuth with credential-free error messages, calendar-month window with end-of-month clamping, default phrase patterns, `u/<name>` and `/u/<name>` replacement with `[user]`, identity fields excluded, per-subreddit counting that includes already-stored posts, skipping inaccessible subreddits, failure handling, separate output file, manifest entry, and `main()`
     - Expose `RedditClient._scrub_mentions` for direct testing
-    - _Requirements: 5.1 to 5.20, 6.2, 6.3, 6.4, 7.4, 11.1, 11.2, 11.4_
+    - _Requirements: 5.1 to 5.24, 6.2, 6.3, 6.4, 7.4, 11.1, 11.2, 11.4_
 
   - [x]* 9.2 Write Reddit client tests
     - Fixtures under `scripts/tests/fixtures/reddit/`: create `token_401.json`, `listing.json`, `dated_listing.json` and `forbidden.json`; reuse `token.json` (created by required task 9.4) and `with_authors.json` (created by required task 9.5)
-    - File: `scripts/tests/test_reddit.py` covering `test_reddit_auth_and_query`, `..._phrase_patterns`, `..._date_window_and_cap`, `..._window_month_clamping`, `..._settings_validation`, `..._auth_rejected`, `..._inaccessible_subreddit_skipped`, `..._failure_exits_nonzero`, `..._output_separate_file_and_manifest`
-    - _Requirements: 5.1 to 5.20, 8.9, 12.3_
+    - File: `scripts/tests/test_reddit.py`: tests that go through `main` pass `--enable`, the others call `RedditClient` directly; covering `test_reddit_disabled_without_enable` (non-zero exit, message names the ADR, 0 requests, nothing written, also with missing env and invalid settings), `test_reddit_enable_behaves_as_before`, `test_reddit_auth_and_query`, `..._phrase_patterns`, `..._date_window_and_cap`, `..._window_month_clamping`, `..._settings_validation`, `..._auth_rejected`, `..._inaccessible_subreddit_skipped`, `..._failure_exits_nonzero`, `..._output_separate_file_and_manifest`
+    - _Requirements: 5.1 to 5.24, 8.9, 12.3, 12.34_
 
   - [x] 9.3 Write property test for forbidden fields
     - File: `scripts/tests/test_property_forbidden_fields.py`, using a shared `assert_no_forbidden_fields` helper against the Fact Check, DSLD and Reddit record builders and `_scrub_mentions`
@@ -182,12 +187,12 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 
   - [x] 9.4 Write Reddit 429-then-200 test (required)
     - Create the fixtures `scripts/tests/fixtures/reddit/token.json` (shared with later tasks), `rate_limited_429.json` and `success_200.json`; optional task 9.2 reuses `token.json`
-    - File: `scripts/tests/test_reddit_429.py` with `test_reddit_429_then_200`: the first listing response is 429, the retry succeeds, and the posts from the 200 page are written
+    - File: `scripts/tests/test_reddit_429.py` (calls `RedditClient` directly or `main` with `--enable`) with `test_reddit_429_then_200`: the first listing response is 429, the retry succeeds, and the posts from the 200 page are written
     - _Requirements: 5.1, 7.2, 7.4, 12.3, 12.4_
 
   - [x] 9.5 Write Reddit username scrub test (required)
     - Create the fixture `scripts/tests/fixtures/reddit/with_authors.json` (posts carrying author fields and `u/<name>` and `/u/<name>` mentions, using synthetic names only); optional task 9.2 reuses it; reuse `token.json` from task 9.4
-    - File: `scripts/tests/test_reddit_scrub.py` with `test_reddit_removes_authors_and_mentions`: no author or identity field is written and mentions are replaced with `[user]`
+    - File: `scripts/tests/test_reddit_scrub.py` (calls `RedditClient` directly or `main` with `--enable`) with `test_reddit_removes_authors_and_mentions`: no author or identity field is written and mentions are replaced with `[user]`
     - _Requirements: 5.6, 5.7, 12.6, 12.16_
 
 - [x] 10. Sampler
@@ -220,7 +225,7 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 
 - [ ] 12. Cross-script tests and CI
   - [ ]* 12.1 Write cross-script example tests
-    - File: `scripts/tests/test_cross_script.py` with `test_rerun_after_config_change`, `test_collection_scripts_succeed_with_invalid_topic_config`, `test_license_missing_for_each_source` (one per loader and client: exit code, named source, 0 requests, 0 records, then manifest values with the entry present), `test_no_identity_or_media_fields_in_outputs`, `test_exact_field_sets`
+    - File: `scripts/tests/test_cross_script.py` with `test_rerun_after_config_change`, `test_collection_scripts_succeed_with_invalid_topic_config`, `test_license_missing_for_each_source` (one per loader and client: exit code, named source, 0 requests, 0 records, then manifest values with the entry present), `test_no_identity_or_media_fields_in_outputs`, `test_exact_field_sets` (six Claim_Record fields, five Fact_Check_Record fields, six Label_Ingredient_Record fields including `unit_raw` and `amount_disclosed`)
     - _Requirements: 1.4, 3.8, 8.1, 8.2, 8.8, 8.9, 11.1, 11.2, 11.3, 11.4, 11.8, 12.11, 12.13, 12.18, 12.20_
 
   - [ ] 12.2 Add the `scripts` job to `.github/workflows/ci.yml`
@@ -228,7 +233,7 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
     - _Requirements: 12.1, 12.9_
 
   - [ ] 12.3 Write the idempotent rerun test for every script (required)
-    - File: `scripts/tests/test_idempotent_rerun.py` with `test_every_script_idempotent_rerun`: run each loader, client and the Sampler twice against recorded fixtures and assert the second run adds no records and leaves output files byte-identical; requires every script (tasks 6.2, 7.1, 8.1, 9.1, 10.1) to be implemented
+    - File: `scripts/tests/test_idempotent_rerun.py` with `test_every_script_idempotent_rerun`: run each loader, client (the Reddit client with `--enable` or called directly) and the Sampler twice against recorded fixtures and assert the second run adds no records and leaves output files byte-identical; requires every script (tasks 6.2, 7.1, 8.1, 9.1, 10.1) to be implemented
     - _Requirements: 8.3, 8.4, 8.5, 12.5_
 
 - [ ] 13. Final checkpoint - Ensure all tests pass
@@ -239,6 +244,8 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
 - Tasks marked with `*` are optional and can be skipped for a faster MVP.
 - Required test sub-tasks (no `*`): the network guard test (1.4), the 8 property tests (2.2, 2.3, 2.5, 3.4, 4.3, 9.3, 10.2, 10.3), the 429-then-200 tests (7.3, 8.3, 9.4), the idempotent rerun test (12.3) and the Reddit username scrub test (9.5). Every other test sub-task is optional.
 - Required test tasks create the fixtures they use (429-then-200 fixtures per client, `token.json`, `with_authors.json`); optional sibling tasks reuse them.
+- The Reddit client is disabled by default and needs `--enable` (`docs/decisions/0005-reddit-api-unavailable.md`). The Sampler and benchmark never use Reddit data.
+- Tasks 2, 6, 8 and 9 and their sub-tasks 2.1, 2.2, 6.1 to 6.3, 8.1, 8.2, 9.1 and 9.2 were reopened after the real-API smoke run (quoted PUBHEALTH parsing, skip reasons and Run_Report, DSLD `NP` units, Reddit `--enable`). Live DSLD paging and PUBHEALTH split-size comparison are manual smoke checks, not pytest tests.
 - Each task references specific requirements for traceability.
 - Checkpoints ensure incremental validation.
 - Property tests (Hypothesis, at least 100 examples each, tagged `# Feature: data-collection-scripts, Property N: ...`) validate the eight universal properties in the design. Example tests cover everything else with recorded fixtures.

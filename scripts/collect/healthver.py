@@ -20,17 +20,22 @@ distinct values), so no split prefix is needed. Should a later release repeat an
 files, the first occurrence wins and the later row is skipped (base-class idempotent-key rule).
 
 ``original_label`` is the ``label`` column verbatim (``Supports``, ``Refutes`` or
-``Neutral``).
+``Neutral``). A row whose column count differs from the header is a ``malformed_row`` and a
+blank label is an ``empty_label`` (both skipped and counted by the base class).
 """
 
 from __future__ import annotations
 
-import csv
-import io
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
-from collect.common.dataset_loader import BaseDatasetLoader, SourceFile, run_cli
+from collect.common.dataset_loader import (
+    BaseDatasetLoader,
+    MalformedRow,
+    SourceFile,
+    parse_delimited_rows,
+    run_cli,
+)
 
 DATASET = "healthver"
 RAW_BASE = "https://raw.githubusercontent.com/sarrouti/HealthVer/master/data/"
@@ -50,6 +55,7 @@ class HealthverLoader(BaseDatasetLoader[Row]):
         output_dir: Path | str,
         from_files: Mapping[str, Path] | None = None,
         source_files: Sequence[SourceFile] = SOURCE_FILES,
+        expected_rows: Mapping[str, int] | None = None,
     ) -> None:
         super().__init__(
             DATASET,
@@ -57,14 +63,13 @@ class HealthverLoader(BaseDatasetLoader[Row]):
             config_dir=config_dir,
             output_dir=output_dir,
             from_files=from_files,
+            expected_rows=expected_rows,
         )
 
-    def parse(self, source_file_name: str, raw: bytes) -> Iterable[Row]:
-        text = io.StringIO(raw.decode("utf-8-sig"), newline="")
-        reader = csv.DictReader(text)
-        if reader.fieldnames is None or not {"id", "claim", "label"} <= set(reader.fieldnames):
-            raise ValueError("missing id/claim/label columns")
-        return list(reader)
+    def parse(self, source_file_name: str, raw: bytes) -> Iterable[Row | MalformedRow]:
+        return parse_delimited_rows(
+            raw.decode("utf-8-sig"), delimiter=",", required=("id", "claim", "label")
+        )
 
     def native_id(self, row: Row) -> str | None:
         return row["id"]

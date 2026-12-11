@@ -1,0 +1,7 @@
+claim_id	claim	explanation	label
+6001	Synthetic claim with a documented label.	Note.	true
+6002	Synthetic claim with banana label one.	Note.	banana
+6003	Synthetic claim with banana label two.	Note.	banana
+6004	Synthetic claim with a snopes label.	Note.	snopes
+6005	Synthetic claim with a whitespace label.	Note.	   
+6006	Synthetic claim with a capitalised label.	Note.	False

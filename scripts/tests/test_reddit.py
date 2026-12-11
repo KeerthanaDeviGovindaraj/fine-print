@@ -153,7 +153,14 @@ def _records(path: Path) -> list[dict]:
 
 
 def _cli(raw_dir: Path, licenses_yaml: Path, *extra: str) -> list[str]:
-    return ["--output-dir", str(raw_dir), "--config-dir", str(licenses_yaml.parent), *extra]
+    return [
+        "--enable",
+        "--output-dir",
+        str(raw_dir),
+        "--config-dir",
+        str(licenses_yaml.parent),
+        *extra,
+    ]
 
 
 # --- auth and query (Req 5.1, 5.2, 5.10) ---------------------------------------------------
@@ -557,3 +564,61 @@ def test_reddit_rerun_is_idempotent(raw_dir: Path, licenses_yaml: Path) -> None:
     assert second.written == 0
     assert posts.read_bytes() == posts_bytes
     assert manifest.read_bytes() == manifest_bytes
+
+
+# --- disabled by default (Req 5.21-5.24, 12.34) ----------------------------------------------
+def test_reddit_main_without_enable_refuses_and_does_nothing(
+    tmp_path: Path,
+    patched_http: Callable[[FakeSession], None],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_USER_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    session = FakeSession(default=_load("listing.json"))
+    patched_http(session)
+    out = tmp_path / "out"
+    out.mkdir()
+    missing_config = tmp_path / "no-config"  # no licenses.yaml, no credentials
+    code = reddit.main(
+        [
+            "--subreddit",
+            "supplements",
+            "--output-dir",
+            str(out),
+            "--config-dir",
+            str(missing_config),
+        ]
+    )
+    err = capsys.readouterr().err
+    assert code != 0
+    assert session.calls == []
+    assert list(out.iterdir()) == []
+    assert not missing_config.exists()
+    assert "docs/decisions/0005-reddit-api-unavailable.md" in err
+    assert "manual approval" in err
+    assert "REDDIT_CLIENT_ID" not in err
+
+
+def test_reddit_main_without_enable_skips_settings_validation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = reddit.main(["--max-posts-per-subreddit", "0", "--output-dir", str(tmp_path)])
+    err = capsys.readouterr().err
+    assert code != 0
+    assert "max_posts_per_subreddit" not in err
+    assert "0005-reddit-api-unavailable" in err
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.usefixtures("env")
+def test_reddit_main_with_enable_runs_as_before(
+    raw_dir: Path,
+    licenses_yaml: Path,
+    patched_http: Callable[[FakeSession], None],
+) -> None:
+    session = FakeSession(default=_load("listing.json"))
+    patched_http(session)
+    code = reddit.main(_cli(raw_dir, licenses_yaml, "--subreddit", "supplements"))
+    assert code == 0
+    assert session.calls

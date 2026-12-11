@@ -7,6 +7,7 @@ in the tests from the synthetic files under ``fixtures/{scifact,pubhealth,health
 from __future__ import annotations
 
 import hashlib
+import inspect
 import io
 import json
 import logging
@@ -25,7 +26,9 @@ from collect.common.dataset_loader import (
     DatasetDownloadError,
     DatasetParseError,
     LocalFileError,
+    SkipCounts,
     SourceFile,
+    parse_delimited_rows,
     run_cli,
 )
 from collect.common.hosts import ALLOWED_MIRROR_HOSTS, DisallowedHostError, host_of
@@ -282,13 +285,193 @@ def test_pubhealth_logs_undocumented_label_counts(
     config_dir: Path, raw_dir: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     session = FakeSession(sample_payload("pubhealth").routes)
-    with caplog.at_level(logging.WARNING, logger="collect.pubhealth"):
-        make_loader("pubhealth", config_dir, raw_dir, session).run()
-    messages = [r.getMessage() for r in caplog.records if r.name == "collect.pubhealth"]
-    assert messages == [
-        "pubhealth: rows with undocumented labels: "
-        "{' mixture': 1, '<empty>': 1, 'True': 1, 'Unproven': 1, 'snopes': 2}"
+    with caplog.at_level(logging.INFO):
+        result = make_loader("pubhealth", config_dir, raw_dir, session).run()
+    # The empty label is skipped (empty_label), so only kept rows are counted, sorted by label.
+    expected = {" mixture": 1, "True": 1, "Unproven": 1, "snopes": 2}
+    assert result.label_counts == expected
+    assert run_report_lines(caplog, "pubhealth undocumented_labels") == [
+        f"pubhealth undocumented_labels {expected}"
     ]
+    assert warnings_logged(caplog) == []
+
+
+def run_report_lines(caplog: pytest.LogCaptureFixture, prefix: str) -> list[str]:
+    return [m for m in caplog.messages if m.startswith(prefix)]
+
+
+def warnings_logged(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+PUBHEALTH_HEADER = "claim_id\tclaim\texplanation\tlabel\n"
+PUBHEALTH_TEST_HEADER = "\tclaim_id\tclaim\texplanation\tlabel\n"
+
+
+def pubhealth_zip(train: bytes, dev: bytes | None = None, test: bytes | None = None) -> bytes:
+    """A PUBHEALTH archive; splits not given hold only the header."""
+    return make_zip(
+        train,
+        PUBHEALTH_HEADER.encode() if dev is None else dev,
+        PUBHEALTH_TEST_HEADER.encode() if test is None else test,
+    )
+
+
+def test_pubhealth_quoted_tab_and_newline_one_row(config_dir: Path, raw_dir: Path) -> None:
+    archive = pubhealth_zip(_fixture("pubhealth", "quoted_fields.tsv"))
+
+    loader = make_loader("pubhealth", config_dir, raw_dir, FakeSession({PUBHEALTH_URL: archive}))
+    outcome = loader.run()
+
+    texts = {r["claim_id"]: r["claim_text"] for r in read_records(raw_dir, "pubhealth")}
+    # The quoted field with an embedded tab and newline stays in one row, intact.
+    assert texts[derive_claim_id("pubhealth", "5001")] == (
+        "Quoted claim with a tab:\there and a\nnewline inside."
+    )
+    # A stray quote inside an unquoted field is literal and does not swallow the next rows.
+    assert texts[derive_claim_id("pubhealth", "5004")] == 'Claim with a stray "quote inside.'
+    assert derive_claim_id("pubhealth", "5002") in texts
+    # The row with the wrong column count is skipped and counted, not an exception.
+    assert derive_claim_id("pubhealth", "5003") not in texts
+    assert outcome.written == 3
+    assert outcome.skips == SkipCounts(malformed_row=1)
+    assert outcome.skipped_rows == 1
+
+
+def test_pubhealth_parser_does_not_use_unquoted_splitting() -> None:
+    source = inspect.getsource(PubhealthLoader.parse) + inspect.getsource(parse_delimited_rows)
+    assert "QUOTE_NONE" not in source
+    assert "quoting=" not in source  # default quoting (QUOTE_MINIMAL) with quotechar '"'
+
+
+def test_pubhealth_rows_missing_required_columns_are_malformed_not_fatal(
+    config_dir: Path, raw_dir: Path
+) -> None:
+    # Header fine, one row too wide and one too narrow: both counted, the good row is kept.
+    train = PUBHEALTH_HEADER + "7001\tGood claim.\tNote.\ttrue\n7002\ttoo\tmany\tcolumns\there\tx\n"
+    train += "7003\n"
+    result = make_loader(
+        "pubhealth",
+        config_dir,
+        raw_dir,
+        FakeSession({PUBHEALTH_URL: pubhealth_zip(train.encode())}),
+    ).run()
+    assert result.written == 1
+    assert result.skips == SkipCounts(malformed_row=2)
+
+
+def test_pubhealth_run_report_labels_and_split_counts(
+    config_dir: Path, raw_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    archive = pubhealth_zip(
+        _fixture("pubhealth", "undocumented_labels.tsv"),
+        dev=(PUBHEALTH_HEADER + "7001\tDev claim.\tNote.\tunproven\n").encode(),
+    )
+    session = FakeSession({PUBHEALTH_URL: archive})
+
+    with caplog.at_level(logging.INFO):
+        code = run_cli(
+            "test",
+            lambda c, o, f: make_loader(
+                "pubhealth", c, o, session, f, expected_rows={"train": 8, "dev": 1, "test": 0}
+            ),
+            ["--config-dir", str(config_dir), "--output-dir", str(raw_dir)],
+        )
+
+    assert code == 0  # a difference to the expected rows does not change the exit status
+    assert run_report_lines(caplog, "pubhealth undocumented_labels") == [
+        "pubhealth undocumented_labels {'False': 1, 'banana': 2, 'snopes': 1}"
+    ]
+    assert run_report_lines(caplog, "pubhealth written_per_file") == [
+        "pubhealth written_per_file train=5 dev=1 test=0"
+    ]
+    assert run_report_lines(caplog, "pubhealth expected_rows") == [
+        "pubhealth expected_rows train: written+skipped=6 expected=8 difference=-2",
+        "pubhealth expected_rows dev: written+skipped=1 expected=1 difference=+0",
+        "pubhealth expected_rows test: written+skipped=0 expected=0 difference=+0",
+    ]
+    assert len(read_records(raw_dir, "pubhealth")) == 6
+
+
+def _skip_payload(dataset: str) -> tuple[dict[str, bytes], str]:
+    """Source bytes with one row of each skip reason that applies, and the exact Skip_Summary."""
+    if dataset == "pubhealth":
+        train = (
+            PUBHEALTH_HEADER
+            + "1\tGood claim.\tNote.\ttrue\n"
+            + "2\tClaim with a whitespace-only label.\tNote.\t  \n"
+            + "3\t   \tNote.\ttrue\n"
+            + "4\tWrong column count.\ttrue\n"
+        )
+        routes = {PUBHEALTH_URL: pubhealth_zip(train.encode())}
+        return routes, "pubhealth skipped_rows=3 empty_label=1 empty_claim_text=1 malformed_row=1"
+    if dataset == "healthver":
+        files = {name: _fixture("healthver", name) for name in HEALTHVER_FILES}
+        files["healthver_train.csv"] = (
+            b"id,evidence,claim,label,topic_ip,question\n"
+            b"1,e,Good claim.,Supports,1,q\n"
+            b"2,e,Claim with a whitespace-only label.,   ,1,q\n"
+            b"3,e,   ,Supports,1,q\n"
+            b"4,e,Wrong column count.\n"
+        )
+        routes = {RAW_BASE + n: b for n, b in files.items()}
+        # The sample dev file adds one blank-claim row (empty_claim_text).
+        return routes, "healthver skipped_rows=4 empty_label=1 empty_claim_text=2 malformed_row=1"
+    train = (
+        b'{"id": 1, "claim": "Good claim.", "evidence": {}}\n'
+        b'{"id": 2, "claim": "   ", "evidence": {}}\n'
+        b'{"id": 3, "evidence": {}}\n'
+    )
+    dev = b'{"id": 4, "claim": "Another good claim.", "evidence": {}}\n'
+    return (
+        {ARCHIVE_URL: make_tar(train, dev)},
+        "scifact skipped_rows=2 empty_label=0 empty_claim_text=1 malformed_row=1",
+    )
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_loader_skip_reasons_and_single_report_line(
+    dataset: str, config_dir: Path, raw_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    routes, expected_line = _skip_payload(dataset)
+
+    with caplog.at_level(logging.INFO):
+        result = make_loader(dataset, config_dir, raw_dir, FakeSession(routes)).run()
+
+    # Exactly one Skip_Summary line, in the fixed format with every reason shown.
+    assert run_report_lines(caplog, f"{dataset} skipped_rows=") == [expected_line]
+    counts = dict(re.findall(r"(\w+)=(\d+)", expected_line))
+    assert result.skipped_rows == int(counts["skipped_rows"]) == result.skips.total
+    assert result.skips == SkipCounts(
+        empty_label=int(counts["empty_label"]),
+        empty_claim_text=int(counts["empty_claim_text"]),
+        malformed_row=int(counts["malformed_row"]),
+    )
+    # No per-row warning for any skipped row.
+    assert warnings_logged(caplog) == []
+    assert not any("skipping row" in m for m in caplog.messages)
+
+
+def test_loader_summary_shows_zero_counts(
+    config_dir: Path, raw_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    train = (PUBHEALTH_HEADER + "1\tGood claim.\tNote.\ttrue\n").encode()
+    session = FakeSession({PUBHEALTH_URL: pubhealth_zip(train)})
+    with caplog.at_level(logging.INFO):
+        result = make_loader("pubhealth", config_dir, raw_dir, session).run()
+    assert run_report_lines(caplog, "pubhealth skipped_rows=") == [
+        "pubhealth skipped_rows=0 empty_label=0 empty_claim_text=0 malformed_row=0"
+    ]
+    assert result.skipped_rows == 0
+    assert result.written_per_file == {"train": 1, "dev": 0, "test": 0}
+
+
+def test_pubhealth_split_counts_for_sample(config_dir: Path, raw_dir: Path) -> None:
+    session = FakeSession(sample_payload("pubhealth").routes)
+    result = make_loader("pubhealth", config_dir, raw_dir, session).run()
+    assert result.written_per_file == {"train": 6, "dev": 3, "test": 1}
+    assert result.skipped_per_file == {"train": 1, "dev": 1, "test": 0}
+    assert result.skips == SkipCounts(empty_label=1, empty_claim_text=1)
 
 
 def test_pubhealth_documented_labels_not_counted() -> None:

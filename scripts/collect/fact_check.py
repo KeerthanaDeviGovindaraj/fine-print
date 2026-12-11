@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -40,6 +41,26 @@ LANGUAGE_CODE = "en"
 
 class SearchTermError(ValueError):
     """The supplied search-term list violates the 1-50 terms / 1-100 chars constraints."""
+
+
+class MaxPagesError(ValueError):
+    """``max_pages`` is not an integer from 1 to 20."""
+
+
+def validate_max_pages(value: object) -> int:
+    """Return ``value`` if it is an int (not bool) from 1 to ``MAX_PAGES``, else raise."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_PAGES:
+        raise MaxPagesError(f"max_pages: expected an integer from 1 to {MAX_PAGES}, got {value!r}")
+    return value
+
+
+def parse_max_pages(raw: str | None) -> int:
+    """Parse the ``--max-pages`` string (default 20 when absent) and validate its range."""
+    if raw is None:
+        return MAX_PAGES
+    if re.fullmatch(r"-?[0-9]+", raw) is None:
+        raise MaxPagesError(f"max_pages: expected an integer from 1 to {MAX_PAGES}, got {raw!r}")
+    return validate_max_pages(int(raw))
 
 
 def validate_terms(terms: Sequence[str]) -> list[str]:
@@ -94,12 +115,15 @@ class FactCheckClient:
         self._store = store or JsonlStore(logger)
         self.output_path = self.output_dir / OUTPUT_FILENAME
 
-    def run(self, search_terms: Sequence[str] = DEFAULT_TERMS) -> int:
+    def run(self, search_terms: Sequence[str] = DEFAULT_TERMS, max_pages: int = MAX_PAGES) -> int:
         """Run all searches. Returns 0 on success, 1 if any term failed.
 
-        Raises ``SearchTermError``, ``LicenseConfigError``, ``MissingEnvError`` or
-        ``StorageError`` before any request is sent when the setup is invalid.
+        ``max_pages`` (1 to 20) limits the pages requested per search term.
+        Raises ``MaxPagesError``, ``SearchTermError``, ``LicenseConfigError``,
+        ``MissingEnvError`` or ``StorageError`` before any request is sent when the
+        setup is invalid.
         """
+        max_pages = validate_max_pages(max_pages)
         terms = validate_terms(search_terms)
         licenses = load_license_config(self.licenses_path)
         entry = licenses.require(SOURCE)
@@ -109,7 +133,7 @@ class FactCheckClient:
         self._store.load_existing_keys(self.output_path, _record_key)
         failed_terms: list[str] = []
         for term in terms:
-            if not self._search_term(http, api_key, term):
+            if not self._search_term(http, api_key, term, max_pages):
                 failed_terms.append(term)
         self._store.log_summary(SOURCE)
 
@@ -127,11 +151,11 @@ class FactCheckClient:
             return 1
         return 0
 
-    def _search_term(self, http: HttpClient, api_key: str, term: str) -> bool:
+    def _search_term(self, http: HttpClient, api_key: str, term: str, max_pages: int) -> bool:
         """Page through one term. Returns False if a request failed."""
         count = 0
         page_token: str | None = None
-        for _ in range(MAX_PAGES):
+        for _ in range(max_pages):
             params: dict[str, str | int] = {
                 "query": term,
                 "languageCode": LANGUAGE_CODE,
@@ -231,6 +255,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--config-dir", type=Path, default=None, help="directory with licenses.yaml"
     )
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument(
+        "--max-pages",
+        default=None,
+        help=f"pages to request per search term, integer 1 to {MAX_PAGES} (default {MAX_PAGES})",
+    )
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S)
     parser.add_argument("--rps", type=float, default=DEFAULT_RPS)
     return parser
@@ -244,10 +273,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     terms: Sequence[str] = args.terms if args.terms else DEFAULT_TERMS
     try:
+        max_pages = parse_max_pages(args.max_pages)
         http = build_http_client(timeout=args.timeout, rps=args.rps)
         client = FactCheckClient(args.output_dir, licenses_path, http=http)
-        return client.run(terms)
-    except (SearchTermError, LicenseConfigError, MissingEnvError, StorageError, ValueError) as exc:
+        return client.run(terms, max_pages=max_pages)
+    except (
+        MaxPagesError,
+        SearchTermError,
+        LicenseConfigError,
+        MissingEnvError,
+        StorageError,
+        ValueError,
+    ) as exc:
         print(redact(f"error: {exc}"), file=sys.stderr)
         return 2
 

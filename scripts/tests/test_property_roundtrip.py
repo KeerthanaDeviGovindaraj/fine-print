@@ -27,7 +27,9 @@ _amount = st.none() | st.floats(min_value=0, allow_nan=False, allow_infinity=Fal
 _label_source = st.sampled_from(["verbatim", "derived"])
 _claims = st.builds(ClaimRecord, _text, _text, _text, _text, _text, _label_source)
 _fact_checks = st.builds(FactCheckRecord, _text, _text, _text, _text, _text)
-_ingredients = st.builds(LabelIngredientRecord, _text, _text, _amount, _opt_text)
+_ingredients = st.builds(
+    LabelIngredientRecord, _text, _text, _amount, _opt_text, _opt_text, st.booleans()
+)
 _reddit = st.builds(RedditPostRecord, _text, _text, _text, _text)
 _manifest = st.builds(
     LicenseManifestEntry, _text, _text, _text, st.booleans(), _opt_text, _opt_text, _opt_text

@@ -25,6 +25,7 @@ from collect.dsld import (
     SEARCH_URL,
     DsldClient,
     QueryError,
+    build_ingredient_record,
     main,
 )
 
@@ -106,6 +107,25 @@ def _records(raw_dir: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def _rec(
+    product_id: str,
+    ingredient: str,
+    amount: float | None,
+    unit: str | None,
+    unit_raw: str | None = None,
+    disclosed: bool = True,
+) -> dict:
+    """Expected stored record; ``unit_raw`` defaults to the stored unit."""
+    return {
+        "product_id": product_id,
+        "ingredient": ingredient,
+        "amount": amount,
+        "unit": unit,
+        "unit_raw": unit if unit_raw is None else unit_raw,
+        "amount_disclosed": disclosed,
+    }
+
+
 def _edge_session() -> FakeSession:
     fixture = _load("duplicates_and_missing.json")
     return FakeSession({"zinc": [fixture["search"]]}, fixture["labels"])
@@ -125,10 +145,10 @@ def test_dsld_writes_ingredients(raw_dir: Path, licenses_yaml: Path, monkeypatch
     assert DsldClient(raw_dir, licenses_yaml, http=_http(session)).run(["q"]) == 0
 
     assert _records(raw_dir) == [
-        {"product_id": "1", "ingredient": "A", "amount": 1.0, "unit": "mg"},
-        {"product_id": "1", "ingredient": "A1", "amount": 2.5, "unit": "mcg"},
-        {"product_id": "1", "ingredient": "A2", "amount": 3.0, "unit": "g"},
-        {"product_id": "2", "ingredient": "B", "amount": 4.0, "unit": "IU"},
+        _rec("1", "A", 1.0, "mg"),
+        _rec("1", "A1", 2.5, "mcg"),
+        _rec("1", "A2", 3.0, "g"),
+        _rec("2", "B", 4.0, "IU"),
     ]
 
 
@@ -138,13 +158,13 @@ def test_dsld_dedup_and_null_fields(raw_dir: Path, licenses_yaml: Path) -> None:
     assert DsldClient(raw_dir, licenses_yaml, http=_http(session)).run(["zinc"]) == 0
 
     assert _records(raw_dir) == [
-        {"product_id": "910001", "ingredient": "Zinc", "amount": 15.0, "unit": "mg"},
-        {"product_id": "910001", "ingredient": "Zinc Citrate", "amount": 5.0, "unit": "mg"},
-        {"product_id": "910001", "ingredient": "Copper", "amount": None, "unit": None},
-        {"product_id": "910001", "ingredient": "Selenium", "amount": None, "unit": None},
-        {"product_id": "910001", "ingredient": "Iron", "amount": None, "unit": None},
-        {"product_id": "910001", "ingredient": "Iodine", "amount": 150.0, "unit": None},
-        {"product_id": "910002", "ingredient": "Zinc", "amount": 15.0, "unit": "mg"},
+        _rec("910001", "Zinc", 15.0, "mg"),
+        _rec("910001", "Zinc Citrate", 5.0, "mg"),
+        _rec("910001", "Copper", None, None),
+        _rec("910001", "Selenium", None, None),
+        _rec("910001", "Iron", None, None),
+        _rec("910001", "Iodine", 150.0, None),
+        _rec("910002", "Zinc", 15.0, "mg"),
     ]
     # A product repeated in the results is fetched once.
     assert session.label_urls == [f"{LABEL_URL}/910001", f"{LABEL_URL}/910002"]
@@ -170,6 +190,61 @@ def test_dsld_non_finite_amounts_and_truncation(raw_dir: Path, licenses_yaml: Pa
     assert records[3]["ingredient"] == "n" * MAX_INGREDIENT_LENGTH
     assert records[3]["unit"] == "u" * MAX_UNIT_LENGTH
     assert records[3]["amount"] == 7.0
+
+
+def test_dsld_np_unit_stored_as_not_disclosed(raw_dir: Path, licenses_yaml: Path) -> None:
+    labels = {
+        "1": _label(
+            _row("NP zero", 0, "NP"),
+            _row("NP amount", 12, "NP"),
+            _row("NP null", None, "NP"),
+            _row("Plain", 5, "mg"),
+            _row("No unit", 3, None),
+            _row("Lower np", 1, "np"),
+            _row("Padded NP", 1, "NP "),
+        )
+    }
+    session = FakeSession({"q": [{"hits": [{"_id": "1"}], "stats": {"count": 1}}]}, labels)
+
+    assert DsldClient(raw_dir, licenses_yaml, http=_http(session)).run(["q"]) == 0
+
+    np_row = {"amount": None, "unit": None, "unit_raw": "NP", "amount_disclosed": False}
+    assert _records(raw_dir) == [
+        {"product_id": "1", "ingredient": "NP zero", **np_row},
+        {"product_id": "1", "ingredient": "NP amount", **np_row},
+        {"product_id": "1", "ingredient": "NP null", **np_row},
+        _rec("1", "Plain", 5.0, "mg"),
+        _rec("1", "No unit", 3.0, None),
+        # Only the exact string "NP" is the NP unit; other strings are ordinary units.
+        _rec("1", "Lower np", 1.0, "np"),
+        _rec("1", "Padded NP", 1.0, "NP", unit_raw="NP "),
+    ]
+
+
+def test_build_ingredient_record_rules() -> None:
+    np_rec = build_ingredient_record("p", "i", 4.0, "NP")
+    assert (np_rec.amount, np_rec.unit, np_rec.unit_raw, np_rec.amount_disclosed) == (
+        None,
+        None,
+        "NP",
+        False,
+    )
+    other = build_ingredient_record("p", "i", None, "mg")
+    assert (other.amount, other.unit, other.unit_raw, other.amount_disclosed) == (
+        None,
+        "mg",
+        "mg",
+        True,
+    )
+    absent = build_ingredient_record("p", "i", 2.0, None)
+    assert (absent.amount, absent.unit, absent.unit_raw, absent.amount_disclosed) == (
+        2.0,
+        None,
+        None,
+        True,
+    )
+    blank = build_ingredient_record("p", "i", None, "  ")
+    assert (blank.unit, blank.unit_raw, blank.amount_disclosed) == (None, None, True)
 
 
 def test_dsld_pages_until_reported_total(raw_dir: Path, licenses_yaml: Path) -> None:

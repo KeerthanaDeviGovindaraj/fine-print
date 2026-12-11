@@ -49,7 +49,9 @@ FORBIDDEN_FIELD_NAMES = frozenset(
 )
 
 FACT_CHECK_KEYS = frozenset({"claim_text", "verdict", "publisher", "url", "search_term"})
-DSLD_KEYS = frozenset({"product_id", "ingredient", "amount", "unit"})
+DSLD_KEYS = frozenset(
+    {"product_id", "ingredient", "amount", "unit", "unit_raw", "amount_disclosed"}
+)
 REDDIT_KEYS = frozenset({"post_id", "text", "subreddit", "created_date"})
 _MENTION_LEFT = re.compile(r"(?<![A-Za-z0-9_])/?u/", re.IGNORECASE)
 

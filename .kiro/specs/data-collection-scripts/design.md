@@ -8,6 +8,8 @@ All scripts share two cross-cutting components, a `RateLimiter` and a `RetryPoli
 
 Each Claim_Record carries a `label_source` field. PUBHEALTH and HealthVer have a claim-level label that is copied verbatim (`label_source = "verbatim"`). SciFact has none, so its `original_label` is derived from the claim's evidence labels by the Evidence_Label_Rule (`label_source = "derived"`, see Dataset loaders). A dataset can have several Source_Files (HealthVer has three), and every loader accepts `--from-file` to use a manually downloaded copy instead of a download, for example for PUBHEALTH, whose Google Drive host often blocks scripted downloads.
 
+The Reddit client is retained but **disabled by default**. Reddit's Data API needs manual approval under its Responsible Builder Policy, which the project does not have (`docs/decisions/0005-reddit-api-unavailable.md`). The client refuses to run without an explicit `--enable` flag, user research is done manually (`docs/research/README.md`), and the Sampler and benchmark never depend on Reddit data.
+
 The design follows `.kiro/steering/tech.md`: Python 3.12, type hints everywhere, ruff for lint/format, pytest for tests with no network access in unit tests, timeouts/retries/rate limiting on every external call, deterministic IDs, and idempotent re-runs.
 
 ## Architecture
@@ -188,7 +190,7 @@ Source files per dataset:
 | exactly one value | that value (`SUPPORT` or `CONTRADICT`) |
 | both values | the two values sorted alphabetically and joined with a comma and no space: `CONTRADICT,SUPPORT` |
 
-Claims with empty evidence are kept (they are not skipped rows). The rule is a pure function `derive_scifact_label(evidence) -> str` in `scifact.py` so that it can be tested directly. For PUBHEALTH and HealthVer, `original_label` is the dataset's label string copied byte-for-byte. The loaders do not filter by label; PUBHEALTH rows whose label is outside `true`, `false`, `mixture` and `unproven` are kept, and the PUBHEALTH loader logs a sorted label-to-count mapping of them at the end of the run through the base class `log_run_summary` hook. The Sampler later maps these raw strings, including `NOT_ENOUGH_INFO` and `CONTRADICT,SUPPORT`, to verdict categories through `config/verdicts.yaml`.
+Claims with empty evidence are kept (they are not skipped rows). The rule is a pure function `derive_scifact_label(evidence) -> str` in `scifact.py` so that it can be tested directly. For PUBHEALTH and HealthVer, `original_label` is the dataset's label string copied byte-for-byte. The loaders do not filter by label value; PUBHEALTH rows whose label is outside `true`, `false`, `mixture` and `unproven` are kept and reported in the Run_Report (see "Skip reasons and the Run_Report"). Only an empty label (missing, null or whitespace-only) skips a row, with the reason `empty_label`. The Sampler later maps these raw strings, including `NOT_ENOUGH_INFO` and `CONTRADICT,SUPPORT`, to verdict categories through `config/verdicts.yaml`.
 
 **CLI.** Every loader accepts `--config-dir`, `--output-dir` and `--from-file PATH`. `--from-file` is repeatable. Each path is matched to a `SourceFile` by the file name of the path (for example `healthver_dev.csv`).
 
@@ -202,9 +204,45 @@ Claims with empty evidence are kept (they are not skipped rows). The rule is a p
    - If any Source_File fails on all sources, log the dataset, the Source_File and the last failure reason, write nothing and exit non-zero (Req 1.12).
    - Compute the SHA-256 checksum from the bytes and take a UTC timestamp for each Source_File.
 5. `parse()` every Source_File with the same parser regardless of origin; on parse failure, log the file name and error, write nothing, exit non-zero (Req 1.9, 1.24).
-6. Only now write: for each row, skip and count if `claim_text` is missing/null/whitespace-only (Req 1.10; SciFact claims with empty evidence are not skipped, Req 1.20); else build a `ClaimRecord(claim_id=derive_claim_id(dataset_name, native_id(row)), claim_text=..., source_dataset=dataset_name, source_url=url_recorded_for_the_file, original_label=original_label(row), label_source=label_source)` and `JsonlStore.append_if_new`. All Source_Files of a dataset write to the same output file.
+6. Only now write: for each row, skip it and count it under exactly one Skip_Reason (checked in this order: `malformed_row` from the parser, then `empty_claim_text`, then `empty_label` for datasets with a claim-level label; Req 1.10, 1.34, 1.35; SciFact claims with empty evidence are not skipped, Req 1.20); else build a `ClaimRecord(claim_id=derive_claim_id(dataset_name, native_id(row)), claim_text=..., source_dataset=dataset_name, source_url=url_recorded_for_the_file, original_label=original_label(row), label_source=label_source)` and `JsonlStore.append_if_new`. All Source_Files of a dataset write to the same output file.
 7. Append one `LicenseManifest` entry per Source_File (file name, URL recorded for the file, license, `redistributable`, SHA-256, timestamp).
-8. Log the skipped-row count per dataset at the end.
+8. Log the Run_Report once at the end (see below). No per-row warning is logged for a skipped row.
+
+**Parsing.** The PUBHEALTH parser uses `csv.reader(io.StringIO(text, newline=""), delimiter="\t", quotechar='"')` with default quoting (never `csv.QUOTE_NONE`), so a quoted field with an embedded tab or newline stays in one row. After parsing, a row whose column count differs from the documented header, or whose claim id, claim text or label cannot be read by column name, is a `malformed_row`. The same rule applies to HealthVer CSV rows (`csv.DictReader`) and to SciFact JSONL lines that lack the id or claim fields.
+
+**Skip reasons and the Run_Report.** The parse step returns `ParsedRow` or a `MalformedRow` marker. The base class counts skips in one structure and returns it in the result:
+
+```python
+SKIP_REASONS = ("empty_label", "empty_claim_text", "malformed_row")
+
+@dataclass(frozen=True)
+class SkipCounts:
+    empty_label: int = 0
+    empty_claim_text: int = 0
+    malformed_row: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.empty_label + self.empty_claim_text + self.malformed_row
+
+@dataclass(frozen=True)
+class LoadResult:
+    written: int
+    skipped_existing: int
+    skipped_rows: int              # always equals skips.total
+    skips: SkipCounts
+    written_per_file: dict[str, int]   # Source_File name -> Claim_Records written
+    label_counts: dict[str, int]       # PUBHEALTH undocumented labels, sorted by label
+```
+
+`log_run_report(result)` writes the Run_Report once, after all writing is done. Decision: zero counts are always shown, so the line has a fixed shape:
+
+```text
+scifact skipped_rows=0 empty_label=0 empty_claim_text=0 malformed_row=0
+pubhealth skipped_rows=7 empty_label=3 empty_claim_text=1 malformed_row=3
+```
+
+The report also has one line with the Claim_Records written per Source_File (split). For PUBHEALTH it adds one line with the sorted label-to-count mapping of labels outside `true`, `false`, `mixture` and `unproven` (`label_counts`). A Source_File may carry an optional `expected_rows` in the dataset configuration; when set, the report adds the difference between written plus skipped rows and `expected_rows` for that file and the exit status does not change. The published split sizes are not stored in this spec or in tests. They are checked in a manual run against the real data, and the numbers are put into the configuration only after they are verified against the dataset README or paper.
 
 Because `claim_id` is derived only from the dataset name and the native claim id, a claim has the same `claim_id` whether its file came from the primary URL, a Mirror or `--from-file`.
 
@@ -212,9 +250,11 @@ Because `claim_id` is derived only from the dataset name and the native claim id
 
 ### Fact Check client (`scripts/collect/fact_check.py`)
 
-`FactCheckClient.run(search_terms=DEFAULT_TERMS)`:
+**CLI.** `main(argv)` parses `--max-pages` as a string and validates it with a pure function `parse_max_pages(raw: str | None) -> int` (default 20 when absent; accepts only a base-10 integer from 1 to 20, otherwise raises `MaxPagesError` naming `max_pages`). Validation runs before the License_Config check, `require_env` and any request; a violation exits with status 2, like the other setup errors, and writes no record (Req 2.14).
+
+`FactCheckClient.run(search_terms=DEFAULT_TERMS, max_pages=20)`:
 1. `license_config.require("fact_check_api")`.
-2. For each term, page through the API (`languageCode=en` on every page request) until no `nextPageToken` or 20 pages requested.
+2. For each term, page through the API (`languageCode=en` on every page request) until no `nextPageToken` or `max_pages` pages requested for that term (`max_pages` is an integer from 1 to 20, default 20, set with `--max-pages`).
 3. For each `claimReview` entry in each result's reviews: if any of claim text / textual rating / publisher name / review URL is missing, skip and log (term, field); otherwise construct a `FactCheckRecord(claim_text, verdict=textualRating, publisher, url, search_term)`, omitting the claimant name entirely, and `JsonlStore.append_if_new` with key `sha256(claim_text + "|" + publisher + "|" + url)`.
 4. Empty result set for a term: log term with count 0, continue.
 5. On a failed request (after retries): log term + reason, keep records written so far, continue to next term, exit non-zero once all terms are processed.
@@ -224,12 +264,22 @@ Because `claim_id` is derived only from the dataset name and the native claim id
 `DsldClient.run(queries)`:
 1. `license_config.require("dsld")`.
 2. For each query, page until a page returns zero results or the reported total is reached; on failure, stop that query, report it, continue with remaining queries, exit non-zero at the end if any query failed.
-3. For each product label, for each ingredient, build `LabelIngredientRecord(product_id, ingredient, amount, unit)` — `amount`/`unit` set to `null` when absent — and write via `JsonlStore.append_if_new` keyed by `(product_id, ingredient)`.
+3. For each product label, for each ingredient, build `LabelIngredientRecord(product_id, ingredient, amount, unit, unit_raw, amount_disclosed)` and write via `JsonlStore.append_if_new` keyed by `(product_id, ingredient)`. The pure function `build_ingredient_record(product_id, ingredient, amount, unit) -> LabelIngredientRecord` applies these rules:
+
+| API unit | `amount` | `unit` | `unit_raw` | `amount_disclosed` |
+|---|---|---|---|---|
+| `NP` (not present) | `null` | `null` | `"NP"` | `false` |
+| any other string | API amount, or `null` if absent | the string | the same string | `true` |
+| absent | API amount, or `null` if absent | `null` | `null` | `true` |
+
+Live verification of DSLD paging against the real API is a manual smoke check run by a person, not a pytest test (the suite has no network access).
 4. Append one `LicenseManifest` entry per output file written, for source `dsld`.
 
 ### Reddit client (`scripts/collect/reddit.py`)
 
-`RedditClient.run()`:
+**Disabled by default.** The client stays in the repository but is off (`docs/decisions/0005-reddit-api-unavailable.md`). `main(argv)` parses `--enable` (a `store_true` flag, default false) and, if it is absent, returns a non-zero status immediately, with an error message that points to the ADR. This check runs before settings validation, the License_Config check, `require_env` and the OAuth call, so no request is sent and no file or manifest entry is written. No default run (there is none today; each script is invoked separately) and no future aggregate "collect all" entry point may include the Reddit client. The class `RedditClient` itself has no flag: tests call it directly or call `main(["--enable", ...])`. The Sampler never reads Reddit output.
+
+`RedditClient.run()` (reached only with `--enable`):
 1. Validate settings before any request, including the OAuth request: non-empty subreddit list, `max_posts_per_subreddit` integer in 1–1000 (default 100), `window_months` integer in 1–120 (default 12), every phrase pattern non-empty and a valid regex. Any violation: exit non-zero naming the setting.
 2. `license_config.require("reddit")`; `require_env([CLIENT_ID, CLIENT_SECRET, USER_AGENT])`.
 3. Authenticate via OAuth; on rejection, exit non-zero with an auth error that excludes credential values, no records written.
@@ -285,8 +335,10 @@ class FactCheckRecord:      # unchanged: carries `verdict` verbatim, no label_so
 class LabelIngredientRecord:
     product_id: str
     ingredient: str             # <= 255 chars, non-empty
-    amount: float | None        # non-negative when present
-    unit: str | None            # <= 50 chars when present
+    amount: float | None        # non-negative when present; null for NP or absent
+    unit: str | None            # <= 50 chars when present; null for NP or absent
+    unit_raw: str | None        # unit string as the API gave it ("NP" included); null if none
+    amount_disclosed: bool      # False only when the API unit is "NP"
 
 @dataclass(frozen=True)
 class RedditPostRecord:
@@ -367,7 +419,7 @@ Only the eight behaviors below are checked with property-based tests. They are p
 
 ### Property 1: Record JSON round trip
 
-For any Claim_Record, Fact_Check_Record, Label_Ingredient_Record, Reddit_Post_Record or Candidate_Set record generated within its field constraints (including Unicode text, quotes, newlines and null `amount`/`unit`), serializing the record to one JSONL line and parsing that line produces an equal record, and the line is UTF-8 encoded, contains exactly one JSON object and ends with a single newline.
+For any Claim_Record, Fact_Check_Record, Label_Ingredient_Record, Reddit_Post_Record or Candidate_Set record generated within its field constraints (including Unicode text, quotes, newlines, null `amount`/`unit`/`unit_raw` and `amount_disclosed` false), serializing the record to one JSONL line and parsing that line produces an equal record, and the line is UTF-8 encoded, contains exactly one JSON object and ends with a single newline.
 
 **Validates: Requirements 1.11, 4.8, 9.1, 10.16**
 
@@ -464,6 +516,9 @@ Each test below uses recorded fixtures or small in-memory inputs and no network.
 | `test_from_file_license_checked_first_and_missing_file` | `licenses.yaml` without the entry, then a nonexistent path | 1.8, 1.29, 12.24 |
 | `test_healthver_from_file_matching` | three files by name, only some files, an unknown file name | 1.30, 1.31, 1.32, 12.25 |
 | `test_loader_skips_blank_claim_rows` (was property) | dataset fixture with missing, null and whitespace-only claim text | 1.10 |
+| `test_pubhealth_quoted_tab_and_newline_one_row` | `fixtures/pubhealth/quoted_fields.tsv` with a quoted field holding a tab and a newline, plus a row with the wrong column count | 1.33, 1.34, 12.29 |
+| `test_loader_skip_reasons_and_single_report_line` | per-dataset fixtures with whitespace-only label, whitespace-only claim text and an unreadable row; `caplog` asserts exactly one Skip_Summary line, zero counts shown, total equals `LoadResult.skipped_rows`, no per-row warning | 1.10, 1.34, 1.35, 1.36, 12.30 |
+| `test_pubhealth_run_report_labels_and_split_counts` | `fixtures/pubhealth/undocumented_labels.tsv`, configured `expected_rows` | 1.37, 1.38, 12.31 |
 | `test_loader_unparseable_file_exits_nonzero` | `fixtures/<dataset>/corrupt.*` | 1.9 |
 | `test_loader_mirror_fallback` | primary URL returns 503 on every attempt, first mirror returns 200 | 1.2, 1.12, 1.15, 1.7, 12.14 |
 | `test_loader_all_sources_fail` | primary and all mirrors fail | 1.12, 7.4 |
@@ -473,16 +528,21 @@ Each test below uses recorded fixtures or small in-memory inputs and no network.
 | `test_fact_check_maps_reviews` (was property) | `fixtures/fact_check/multi_review.json`, with reviews each missing one required field | 2.4, 2.5, 2.7, 2.10, 12.3, 12.18 |
 | `test_fact_check_omits_claimant_and_article_text` | `fixtures/fact_check/with_claimant.json` | 2.5, 2.6, 11.1, 11.4 |
 | `test_fact_check_paging_and_language_code` | `fixtures/fact_check/page1.json`, `page2.json` | 2.3, 2.12, 12.15 |
-| `test_fact_check_page_limit_20` | fixture that always returns a next-page token | 2.3 |
+| `test_fact_check_page_limit_default_20` | fixture that always returns a next-page token, no `--max-pages` | 2.3, 12.35 |
+| `test_fact_check_max_pages_1` | same fixture, `--max-pages 1`; exactly one request per term | 2.3, 12.35 |
+| `test_fact_check_max_pages_invalid` | `--max-pages` of `0`, `21` and `abc`, socket guard active; exit status 2, message names `max_pages`, 0 requests, no output file | 2.14, 12.35 |
 | `test_fact_check_default_and_custom_terms` | `fixtures/fact_check/*.json` | 2.1, 2.2 |
 | `test_fact_check_empty_result_logged` | `fixtures/fact_check/empty.json` | 2.8 |
 | `test_fact_check_failure_continues_and_exits_nonzero` | term 1 fails with 500 on every attempt, term 2 succeeds | 2.9, 2.11, 7.4 |
 | `test_fact_check_429_then_200` | `fixtures/fact_check/429_then_200` | 12.4 |
 | `test_dsld_writes_ingredients` | `fixtures/dsld/page1.json`, `page2.json`, `empty.json` | 4.1, 4.3, 4.5, 12.3 |
-| `test_dsld_dedup_and_null_fields` (was property) | `fixtures/dsld/duplicates_and_missing.json` | 4.2, 4.4 |
+| `test_dsld_dedup_and_null_fields` (was property) | `fixtures/dsld/duplicates_and_missing.json` | 4.2, 4.3, 4.4 |
+| `test_dsld_np_unit_and_unit_raw` | `fixtures/dsld/np_unit.json` with an `NP` ingredient, a normal unit and a missing unit; exact six record fields; JSON round trip | 4.3, 4.8, 4.11, 4.12, 12.18, 12.32 |
 | `test_dsld_failure_continues_and_exits_nonzero` | one query fails, another succeeds | 4.7, 7.4 |
 | `test_dsld_manifest_and_license` | `licenses.yaml` with and without a `dsld` entry | 4.9, 4.10, 12.13 |
 | `test_dsld_429_then_200` | `fixtures/dsld/429_then_200` | 4.6, 12.4 |
+| `test_reddit_disabled_without_enable` | `main([])` with valid and with missing env and settings, socket guard active; asserts non-zero exit, message names `docs/decisions/0005-reddit-api-unavailable.md`, 0 requests, no output file, no manifest entry | 5.21, 5.22, 12.34 |
+| `test_reddit_enable_behaves_as_before` | `main(["--enable", ...])` on `fixtures/reddit/listing.json`; all other Reddit tests below pass `--enable` or call `RedditClient` directly | 5.23, 12.34 |
 | `test_reddit_auth_and_query` | `fixtures/reddit/token.json`, `listing.json` | 5.1, 5.2, 5.4, 5.5, 5.9, 12.3 |
 | `test_reddit_phrase_patterns` | `fixtures/reddit/listing.json` with matching and non-matching posts, custom pattern | 5.4 |
 | `test_reddit_removes_authors_and_mentions` | `fixtures/reddit/with_authors.json` | 5.6, 5.7, 8.9, 11.1, 12.6 |
@@ -528,10 +588,13 @@ Each test below uses recorded fixtures or small in-memory inputs and no network.
 | `test_blocked_host_reported_and_run_continues` | a request to a host not configured for the source | 11.5, 11.7 |
 | `test_no_identity_or_media_fields_in_outputs` | outputs of all clients on their fixtures | 11.1, 11.2, 11.3, 11.4 |
 | `test_exact_field_sets` | output of each Dataset_Loader (six Claim_Record fields including `label_source`) and the Fact_Check_Client (five fields, unchanged) | 1.4, 2.4, 11.3, 12.18 |
+| `test_sampler_ignores_reddit_output` | `raw_dir` with and without a Reddit output file | 5.24, 10.8 |
 | `test_fixture_hygiene` | static scan of every file in `scripts/tests/fixtures/` | 12.8 |
 | `test_network_guard_blocks_connections` | a test that opens a socket and expects the guard error naming the host | 12.1, 12.2 |
 
 Every acceptance criterion that a former property covered appears in the table above: 1.6 and 1.10 (loader tests), 1.13, 1.14, 11.5 and 11.7 (host test), 2.7 and 2.10 (fact-check mapping), 4.2 and 4.4 (DSLD), 5.16 and 5.17 (Reddit window), 6.3 and 6.4 (environment and redaction), 7.1 (rate limiter), 8.7 (malformed lines), 10.9 (deduplication), 10.14 (out-of-scope exclusion) and 10.16 and 10.17 (config recomputation).
+
+Manual smoke checks (not part of pytest, Requirement 12.33): run `python -m collect.dsld` against the real DSLD API to confirm paging, and run `python -m collect.pubhealth` against the real file to compare the per-split counts in the Run_Report with the published split sizes (verified from the dataset README or paper before they are written into the configuration).
 
 Requirement 12.9 (full run in under 60 seconds with no network) is checked by the CI job in the next section, which fails if the pytest step exceeds its time limit, and by a `--durations` report in the log.
 

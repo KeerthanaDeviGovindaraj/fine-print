@@ -19,14 +19,17 @@ Run order (design.md, "Dataset loaders"):
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
+import io
 import logging
 import sys
 from abc import ABC, abstractmethod
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar, Protocol
+from typing import ClassVar, Literal, Protocol
 
 from collect.common.hosts import (
     ALLOWED_MIRROR_HOSTS,
@@ -86,6 +89,35 @@ class FileLoad:
     downloaded_at: str
 
 
+SkipReason = Literal["empty_label", "empty_claim_text", "malformed_row"]
+SKIP_REASONS: tuple[SkipReason, ...] = ("empty_label", "empty_claim_text", "malformed_row")
+
+
+@dataclass(frozen=True)
+class SkipCounts:
+    """Skipped source rows by Skip_Reason (Req 1.10, 1.34, 1.35)."""
+
+    empty_label: int = 0
+    empty_claim_text: int = 0
+    malformed_row: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.empty_label + self.empty_claim_text + self.malformed_row
+
+
+@dataclass(frozen=True)
+class MalformedRow:
+    """Returned by ``parse`` in place of a row that does not have the documented columns.
+
+    ``group`` is the report group (Source_File or split name) the row belongs to; the base class
+    uses the Source_File name when it is None.
+    """
+
+    reason: str
+    group: str | None = None
+
+
 @dataclass(frozen=True)
 class LoadResult:
     """Summary of one successful loader run."""
@@ -93,7 +125,52 @@ class LoadResult:
     dataset: str
     files: tuple[FileLoad, ...]
     written: int
-    skipped_rows: int
+    skipped_existing: int
+    skips: SkipCounts
+    #: Claim_Records written per Source_File (per split for PUBHEALTH), in file order.
+    written_per_file: dict[str, int] = field(default_factory=dict)
+    #: Rows skipped per Source_File (split), same keys as ``written_per_file``.
+    skipped_per_file: dict[str, int] = field(default_factory=dict)
+    #: PUBHEALTH labels outside the documented four, sorted by label (empty for other datasets).
+    label_counts: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def skipped_rows(self) -> int:
+        """Total skipped rows; always equal to ``skips.total``."""
+        return self.skips.total
+
+
+def parse_delimited_rows(
+    text: str,
+    *,
+    delimiter: str,
+    required: Sequence[str],
+    group: str | None = None,
+) -> list[dict[str, str | None] | MalformedRow]:
+    """Parse delimited text with CSV quoting (double quote), keyed by the header names.
+
+    Quoted fields may hold the delimiter and newlines. A header lacking a required column raises
+    ``ValueError`` (the file cannot be parsed). After parsing, a row whose column count differs
+    from the header is a ``MalformedRow``; a wholly blank line is not a row and is ignored.
+    """
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, quotechar='"')
+    header = next(reader, None)
+    if header is None or not set(required) <= set(header):
+        raise ValueError(f"missing {'/'.join(required)} columns")
+    rows: list[dict[str, str | None] | MalformedRow] = []
+    for values in reader:
+        if not values:
+            continue
+        if len(values) != len(header):
+            rows.append(
+                MalformedRow(
+                    f"line {reader.line_num}: {len(values)} columns, expected {len(header)}",
+                    group,
+                )
+            )
+        else:
+            rows.append(dict(zip(header, values, strict=True)))
+    return rows
 
 
 def _is_blank(value: object) -> bool:
@@ -121,8 +198,11 @@ class BaseDatasetLoader[RowT](ABC):
         http_client: HttpClient | None = None,
         rps: float = DEFAULT_RPS,
         timeout: float = DEFAULT_TIMEOUT_S,
+        expected_rows: Mapping[str, int] | None = None,
     ) -> None:
         self.dataset_name = dataset_name
+        #: Optional expected row count per report group (Source_File or split name).
+        self.expected_rows: dict[str, int] = dict(expected_rows or {})
         self.source_files: tuple[SourceFile, ...] = tuple(source_files)
         self.config_dir = Path(config_dir)
         self.output_dir = Path(output_dir)
@@ -135,8 +215,12 @@ class BaseDatasetLoader[RowT](ABC):
     # --- per-dataset hooks -------------------------------------------------
 
     @abstractmethod
-    def parse(self, source_file_name: str, raw: bytes) -> Iterable[RowT]:
-        """Parse the bytes of one Source_File into rows. Raise any exception on bad input."""
+    def parse(self, source_file_name: str, raw: bytes) -> Iterable[RowT | MalformedRow]:
+        """Parse the bytes of one Source_File into rows.
+
+        Raise any exception when the file as a whole cannot be parsed. Return a ``MalformedRow``
+        in place of a row that does not have the documented columns.
+        """
 
     @abstractmethod
     def native_id(self, row: RowT) -> str | None:
@@ -150,9 +234,21 @@ class BaseDatasetLoader[RowT](ABC):
     def original_label(self, row: RowT) -> str | None:
         """Return the label string for ``row`` (verbatim, or derived per ``label_source``)."""
 
-    def log_run_summary(self, rows: Sequence[RowT]) -> None:
-        """Log dataset-specific facts about all parsed rows at the end of a run (default: none)."""
-        return None
+    def report_groups(self, source_file_name: str) -> tuple[str, ...]:
+        """Names under which the rows of a Source_File are counted in the Run_Report.
+
+        Default: the Source_File itself. PUBHEALTH has one zip holding three splits and reports
+        one group per split.
+        """
+        return (source_file_name,)
+
+    def report_group(self, source_file_name: str, row: RowT) -> str:
+        """The report group of ``row`` (one of ``report_groups(source_file_name)``)."""
+        return source_file_name
+
+    def label_counts(self, rows: Sequence[RowT]) -> dict[str, int]:
+        """Dataset-specific label counts for the Run_Report, over the rows kept (default: none)."""
+        return {}
 
     def select_bytes(self, source_file: SourceFile, downloaded: bytes) -> bytes:
         """Turn downloaded bytes into the Source_File's content (default: unchanged).
@@ -196,7 +292,7 @@ class BaseDatasetLoader[RowT](ABC):
             obtained.append((source_file, url, raw))
 
         # 5. Parse every file before writing anything (Req 1.9, 1.24).
-        parsed: list[tuple[str, str, list[RowT]]] = []
+        parsed: list[tuple[str, str, list[RowT | MalformedRow]]] = []
         for source_file, url, raw in obtained:
             try:
                 parsed.append((source_file.name, url, list(self.parse(source_file.name, raw))))
@@ -212,15 +308,33 @@ class BaseDatasetLoader[RowT](ABC):
         store = JsonlStore(_LOG)
         path = self.output_path
         store.load_existing_keys(path, lambda obj: str(obj["claim_id"]))
-        skipped = 0
+        reasons: Counter[str] = Counter()
+        written_per_file: dict[str, int] = {}
+        skipped_per_file: dict[str, int] = {}
+        for name, _url, _rows in parsed:
+            for group in self.report_groups(name):
+                written_per_file[group] = 0
+                skipped_per_file[group] = 0
+        kept: list[RowT] = []
         written = 0
-        for _name, url, rows in parsed:
-            for row in rows:
-                record = self._build_record(row, url)
-                if record is None:
-                    skipped += 1
-                elif store.append_if_new(path, record, record.claim_id):
+        for name, url, rows in parsed:
+            for item in rows:
+                row: RowT | None
+                outcome: ClaimRecord | SkipReason
+                if isinstance(item, MalformedRow):
+                    group, row, outcome = item.group or name, None, "malformed_row"
+                else:
+                    group, row = self.report_group(name, item), item
+                    outcome = self._build_record(item, url)
+                if isinstance(outcome, str):
+                    reasons[outcome] += 1
+                    skipped_per_file[group] = skipped_per_file.get(group, 0) + 1
+                    continue
+                if row is not None:
+                    kept.append(row)
+                if store.append_if_new(path, outcome, outcome.claim_id):
                     written += 1
+                    written_per_file[group] = written_per_file.get(group, 0) + 1
 
         # 7. One manifest entry per Source_File (Req 1.7, 1.28).
         manifest = LicenseManifest(self.output_dir)
@@ -241,11 +355,53 @@ class BaseDatasetLoader[RowT](ABC):
             )
             loads.append(FileLoad(source_file.name, url, digest, stamp))
 
-        # 8. Skipped-row count (Req 1.10).
-        _LOG.info("%s: skipped %d rows without usable claim text", self.dataset_name, skipped)
+        # 8. Run_Report, once, at the end. No per-row warning is logged (Req 1.36).
+        result = LoadResult(
+            dataset=self.dataset_name,
+            files=tuple(loads),
+            written=written,
+            skipped_existing=store.skipped_existing,
+            skips=SkipCounts(
+                empty_label=reasons["empty_label"],
+                empty_claim_text=reasons["empty_claim_text"],
+                malformed_row=reasons["malformed_row"],
+            ),
+            written_per_file=written_per_file,
+            skipped_per_file=skipped_per_file,
+            label_counts=self.label_counts(kept),
+        )
         store.log_summary(f"{self.dataset_name}:")
-        self.log_run_summary([row for _name, _url, rows in parsed for row in rows])
-        return LoadResult(self.dataset_name, tuple(loads), written, skipped)
+        self.log_run_report(result)
+        return result
+
+    def log_run_report(self, result: LoadResult) -> None:
+        """Write the Run_Report (Req 1.36 to 1.38): one Skip_Summary line with all three reasons
+        (zero counts shown), the records written per Source_File or split, the optional
+        difference to the configured ``expected_rows``, and dataset-specific label counts."""
+        skips = result.skips
+        name = result.dataset
+        _LOG.info(
+            "%s skipped_rows=%d empty_label=%d empty_claim_text=%d malformed_row=%d",
+            name,
+            result.skipped_rows,
+            skips.empty_label,
+            skips.empty_claim_text,
+            skips.malformed_row,
+        )
+        written = " ".join(f"{k}={v}" for k, v in result.written_per_file.items())
+        _LOG.info("%s written_per_file %s", name, written)
+        for group, expected in self.expected_rows.items():
+            actual = result.written_per_file.get(group, 0) + result.skipped_per_file.get(group, 0)
+            _LOG.info(
+                "%s expected_rows %s: written+skipped=%d expected=%d difference=%+d",
+                name,
+                group,
+                actual,
+                expected,
+                actual - expected,
+            )
+        if result.label_counts:
+            _LOG.info("%s undocumented_labels %s", name, result.label_counts)
 
     # --- internals ---------------------------------------------------------
 
@@ -272,18 +428,23 @@ class BaseDatasetLoader[RowT](ABC):
         except OSError as exc:
             raise LocalFileError(f"{self.dataset_name}: cannot read {path}: {exc}") from exc
 
-    def _build_record(self, row: RowT, url_used: str) -> ClaimRecord | None:
+    def _build_record(self, row: RowT, url_used: str) -> ClaimRecord | SkipReason:
+        """The record for ``row``, or the one Skip_Reason that applies, checked in the order
+        malformed_row, empty_claim_text, empty_label (Req 1.10, 1.34, 1.35)."""
         try:
             text = self.claim_text(row)
             native = self.native_id(row)
             label = self.original_label(row)
         except (KeyError, IndexError, TypeError, AttributeError, ValueError):
-            return None
-        if _is_blank(text) or text is None:
-            return None
-        if _is_blank(native) or native is None or label is None or label == "":
-            _LOG.warning("%s: skipping row with missing id or label", self.dataset_name)
-            return None
+            return "malformed_row"
+        if _is_blank(native) or native is None:
+            return "malformed_row"
+        if label is None and self.label_source == DERIVED:
+            return "malformed_row"  # a derived label that cannot be derived: unreadable row
+        if text is None or _is_blank(text):
+            return "empty_claim_text"
+        if label is None or _is_blank(label):
+            return "empty_label"
         return ClaimRecord(
             claim_id=derive_claim_id(self.dataset_name, native),
             claim_text=text,
@@ -417,9 +578,14 @@ __all__ = [
     "FileLoad",
     "LoadResult",
     "LocalFileError",
+    "MalformedRow",
     "Runnable",
+    "SKIP_REASONS",
+    "SkipCounts",
+    "SkipReason",
     "SourceFile",
     "VERBATIM",
     "build_arg_parser",
+    "parse_delimited_rows",
     "run_cli",
 ]

@@ -28,7 +28,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import ClassVar
 
-from collect.common.dataset_loader import DERIVED, BaseDatasetLoader, SourceFile, run_cli
+from collect.common.dataset_loader import (
+    DERIVED,
+    BaseDatasetLoader,
+    MalformedRow,
+    SourceFile,
+    run_cli,
+)
 
 DATASET = "scifact"
 ARCHIVE_URL = "https://scifact.s3-us-west-2.amazonaws.com/release/latest/data.tar.gz"
@@ -58,6 +64,7 @@ class ScifactLoader(BaseDatasetLoader[Row]):
         output_dir: Path | str,
         from_files: Mapping[str, Path] | None = None,
         source_files: Sequence[SourceFile] = SOURCE_FILES,
+        expected_rows: Mapping[str, int] | None = None,
     ) -> None:
         super().__init__(
             DATASET,
@@ -65,6 +72,7 @@ class ScifactLoader(BaseDatasetLoader[Row]):
             config_dir=config_dir,
             output_dir=output_dir,
             from_files=from_files,
+            expected_rows=expected_rows,
         )
 
     def select_bytes(self, source_file: SourceFile, downloaded: bytes) -> bytes:
@@ -75,14 +83,18 @@ class ScifactLoader(BaseDatasetLoader[Row]):
                 raise ValueError(f"{member} not found in archive")
             return handle.read()
 
-    def parse(self, source_file_name: str, raw: bytes) -> Iterable[Row]:
-        rows: list[Row] = []
-        for line in raw.decode("utf-8").splitlines():
-            if line.strip():
-                obj = json.loads(line)
-                if not isinstance(obj, dict):
-                    raise ValueError("line is not a JSON object")
+    def parse(self, source_file_name: str, raw: bytes) -> Iterable[Row | MalformedRow]:
+        """A line that is not valid JSON makes the file unparseable (Req 1.9). A JSON line that
+        is not an object, or lacks ``id`` or ``claim``, is a ``malformed_row`` (Req 1.34)."""
+        rows: list[Row | MalformedRow] = []
+        for number, line in enumerate(raw.decode("utf-8").splitlines(), start=1):
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            if isinstance(obj, dict) and "id" in obj and "claim" in obj:
                 rows.append(obj)
+            else:
+                rows.append(MalformedRow(f"line {number}: not an object with id and claim"))
         return rows
 
     def native_id(self, row: Row) -> str | None:

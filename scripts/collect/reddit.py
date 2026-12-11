@@ -1,5 +1,11 @@
 """Reddit Data API collector for user-research posts (Req 5, 6.2-6.4, 7.4, 11.1, 11.2, 11.4).
 
+Disabled by default (Req 5.21-5.24): the Reddit Data API now needs manual approval, so the
+command-line entry point (``fp-collect-reddit`` / ``python -m collect.reddit``) refuses to run
+unless the explicit opt-in flag ``--enable`` is given. Without it the command exits non-zero,
+sends no request and writes nothing. See docs/decisions/0005-reddit-api-unavailable.md.
+To enable it (only with approved API access), pass ``--enable`` plus the usual options.
+
 Only official Reddit Data API endpoints are used (``www.reddit.com/api/v1/access_token`` for
 OAuth and ``oauth.reddit.com`` for listings). No author, profile link or flair is ever stored,
 and ``u/<name>`` mentions in text are replaced by ``[user]``.
@@ -34,6 +40,11 @@ SOURCE_NAME = "reddit"
 OUTPUT_FILENAME = "reddit_posts.jsonl"
 TOKEN_URL = "https://www.reddit.com/api/v1/access_token"
 LISTING_URL = "https://oauth.reddit.com/r/{subreddit}/new"
+ADR_PATH = "docs/decisions/0005-reddit-api-unavailable.md"
+DISABLED_MESSAGE = (
+    "Reddit collection is disabled: the Reddit Data API needs manual approval and is "
+    f"unavailable. See {ADR_PATH}. To run it anyway with approved access, pass --enable."
+)
 ALLOWED_HOSTS: tuple[str, ...] = ("www.reddit.com", "oauth.reddit.com")
 DEFAULT_REQUESTS_PER_SECOND = 1.0
 PAGE_SIZE = 100
@@ -362,6 +373,11 @@ def _json_body(outcome: RetryOutcome) -> object:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="collect.reddit", description=__doc__)
+    parser.add_argument(
+        "--enable",
+        action="store_true",
+        help="explicit opt-in; Reddit collection is disabled without it (see the ADR)",
+    )
     parser.add_argument("--subreddit", action="append", dest="subreddits", default=None)
     parser.add_argument("--max-posts-per-subreddit", default=str(DEFAULT_MAX_POSTS))
     parser.add_argument("--window-months", default=str(DEFAULT_WINDOW_MONTHS))
@@ -379,8 +395,11 @@ def _as_int(text: str) -> object:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     args = build_parser().parse_args(argv)
+    if not args.enable:
+        print(f"error: {DISABLED_MESSAGE}", file=sys.stderr)
+        return 2
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     http = HttpClient(
         SOURCE_NAME,
         ALLOWED_HOSTS,

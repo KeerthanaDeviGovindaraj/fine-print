@@ -21,6 +21,7 @@ from collect.fact_check import (
     DEFAULT_TERMS,
     SOURCE,
     FactCheckClient,
+    MaxPagesError,
     SearchTermError,
     main,
 )
@@ -145,7 +146,8 @@ def test_fact_check_paging_and_language_code(raw_dir: Path, licenses_yaml: Path)
     ]
 
 
-def test_fact_check_page_limit_20(raw_dir: Path, licenses_yaml: Path) -> None:
+def _endless_session() -> FakeSession:
+    """A session whose every response carries a nextPageToken and a unique review."""
     counter = {"n": 0}
 
     def handler(params: dict) -> FakeResponse:
@@ -170,12 +172,129 @@ def test_fact_check_page_limit_20(raw_dir: Path, licenses_yaml: Path) -> None:
             },
         )
 
-    session = FakeSession(handler)
+    return FakeSession(handler)
+
+
+def _main_args(raw_dir: Path, licenses_yaml: Path, *extra: str) -> list[str]:
+    return [
+        "--config-dir",
+        str(licenses_yaml.parent),
+        "--output-dir",
+        str(raw_dir),
+        *extra,
+    ]
+
+
+def test_fact_check_page_limit_default_20(raw_dir: Path, licenses_yaml: Path) -> None:
+    session = _endless_session()
 
     assert _run(raw_dir, licenses_yaml, session, ["endless"]) == 0
 
     assert len(session.calls) == 20
     assert len(_records(raw_dir)) == 20
+
+
+def test_fact_check_default_20_pages_per_term_via_main(
+    raw_dir: Path, licenses_yaml: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _endless_session()
+    monkeypatch.setattr("collect.fact_check.build_http_client", lambda **kw: _http(session))
+
+    code = main(_main_args(raw_dir, licenses_yaml, "--term", "a", "--term", "b"))
+
+    assert code == 0
+    assert len(session.calls) == 40
+
+
+def test_fact_check_max_pages_1(
+    raw_dir: Path, licenses_yaml: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _endless_session()
+    monkeypatch.setattr("collect.fact_check.build_http_client", lambda **kw: _http(session))
+
+    code = main(
+        _main_args(raw_dir, licenses_yaml, "--term", "a", "--term", "b", "--max-pages", "1")
+    )
+
+    assert code == 0
+    assert [c["params"]["query"] for c in session.calls] == ["a", "b"]
+    assert all("pageToken" not in c["params"] for c in session.calls)
+
+
+def test_fact_check_max_pages_3(raw_dir: Path, licenses_yaml: Path) -> None:
+    session = _endless_session()
+
+    code = FactCheckClient(raw_dir, licenses_yaml, http=_http(session)).run(["a", "b"], max_pages=3)
+
+    assert code == 0
+    assert len(session.calls) == 6
+    assert [c["params"]["query"] for c in session.calls] == ["a"] * 3 + ["b"] * 3
+
+
+@pytest.mark.parametrize("value", [1, 20])
+def test_fact_check_max_pages_boundaries_accepted(
+    raw_dir: Path, licenses_yaml: Path, value: int
+) -> None:
+    session = _endless_session()
+
+    assert (
+        FactCheckClient(raw_dir, licenses_yaml, http=_http(session)).run(["a"], max_pages=value)
+        == 0
+    )
+    assert len(session.calls) == value
+
+
+@pytest.mark.parametrize("value", ["0", "21", "-1", "abc", "2.5"])
+def test_fact_check_max_pages_invalid_exits_2_before_any_request(
+    raw_dir: Path,
+    licenses_yaml: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    value: str,
+) -> None:
+    session = _endless_session()
+    monkeypatch.setattr("collect.fact_check.build_http_client", lambda **kw: _http(session))
+
+    code = main(_main_args(raw_dir, licenses_yaml, "--term", "x", f"--max-pages={value}"))
+
+    assert code == 2
+    assert "max_pages" in capsys.readouterr().err
+    assert session.calls == []
+    assert _records(raw_dir) == []
+    assert not (raw_dir / "license_manifest.jsonl").exists()
+
+
+def test_fact_check_max_pages_invalid_checked_before_license_and_env(
+    monkeypatch: pytest.MonkeyPatch,
+    raw_dir: Path,
+    licenses_yaml: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv(API_KEY_ENV)
+    licenses_yaml.write_text("{}\n", encoding="utf-8")
+
+    code = main(_main_args(raw_dir, licenses_yaml, "--max-pages", "0"))
+
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "max_pages" in err
+    assert "fact_check_api" not in err
+
+
+@pytest.mark.parametrize("value", [0, 21, -1, True, "3", 2.5, None])
+def test_fact_check_max_pages_invalid_direct_run_raises_before_request(
+    raw_dir: Path, licenses_yaml: Path, value: object
+) -> None:
+    session = _endless_session()
+
+    with pytest.raises(MaxPagesError, match="max_pages"):
+        FactCheckClient(raw_dir, licenses_yaml, http=_http(session)).run(
+            ["a"],
+            max_pages=value,  # type: ignore[arg-type]
+        )
+
+    assert session.calls == []
+    assert _records(raw_dir) == []
 
 
 def test_fact_check_default_and_custom_terms(raw_dir: Path, licenses_yaml: Path) -> None:

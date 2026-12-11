@@ -15,6 +15,9 @@ Endpoints used (both ``GET``, JSON):
   ``nestedRows`` (same shape) and ``quantity`` (a list of ``{"quantity": number, "unit":
   str, ...}``, one per serving size, possibly empty or with null values). The first entry
   with a usable quantity supplies ``amount``/``unit``; missing values are written as null.
+  A unit of ``NP`` ("not present") is stored as amount null, unit null, ``unit_raw`` "NP" and
+  ``amount_disclosed`` false; every other record has ``amount_disclosed`` true and ``unit_raw``
+  equal to the API unit string (null when absent).
 
 One ``LabelIngredientRecord`` is written per product and ingredient, keyed by
 ``(product_id, ingredient)``.
@@ -58,6 +61,7 @@ DEFAULT_RPS = 5.0
 MAX_INGREDIENT_LENGTH = 255
 MAX_UNIT_LENGTH = 50
 MAX_NESTING_DEPTH = 10
+NP_UNIT = "NP"  # DSLD unit meaning the amount is "not present" on the label
 
 
 class QueryError(ValueError):
@@ -93,23 +97,58 @@ def _reported_total(body: Mapping[str, object]) -> int | None:
     return None
 
 
+def build_ingredient_record(
+    product_id: str, ingredient: str, amount: float | None, unit: str | None
+) -> LabelIngredientRecord:
+    """Apply the NP rule to an ingredient's API amount and unit (unit as the API gave it).
+
+    * unit ``NP`` (not present): amount and unit null, ``unit_raw`` ``"NP"``, not disclosed.
+    * any other unit string: amount (or null), the unit, ``unit_raw`` the same string, disclosed.
+    * no unit: amount (or null), unit and ``unit_raw`` null, disclosed.
+    """
+    if unit == NP_UNIT:
+        return LabelIngredientRecord(
+            product_id=product_id,
+            ingredient=ingredient,
+            amount=None,
+            unit=None,
+            unit_raw=NP_UNIT,
+            amount_disclosed=False,
+        )
+    has_unit = isinstance(unit, str) and bool(unit.strip())
+    return LabelIngredientRecord(
+        product_id=product_id,
+        ingredient=ingredient,
+        amount=amount,
+        unit=unit.strip()[:MAX_UNIT_LENGTH] if isinstance(unit, str) and has_unit else None,
+        unit_raw=unit if has_unit else None,
+        amount_disclosed=True,
+    )
+
+
 def _amount_and_unit(row: Mapping[str, object]) -> tuple[float | None, str | None]:
-    """First usable quantity of an ingredient row; (None, None) when the label has none."""
+    """First usable quantity of an ingredient row as (amount, unit as given by the API).
+
+    An entry counts when it has a finite non-negative quantity or the NP unit. Returns
+    (None, None) when the label has neither.
+    """
     quantities = row.get("quantity")
     if not isinstance(quantities, list):
         return None, None
     for item in quantities:
         if not isinstance(item, dict):
             continue
+        unit = item.get("unit")
+        unit_text = unit if isinstance(unit, str) else None
+        if unit_text == NP_UNIT:
+            return None, NP_UNIT
         raw = item.get("quantity")
         if isinstance(raw, bool) or not isinstance(raw, (int, float)):
             continue
         value = float(raw)
         if not math.isfinite(value) or value < 0:
             continue
-        unit = item.get("unit")
-        unit_text = unit.strip()[:MAX_UNIT_LENGTH] if isinstance(unit, str) else ""
-        return value, unit_text or None
+        return value, unit_text
     return None, None
 
 
@@ -134,12 +173,7 @@ def build_records(product_id: str, label: Mapping[str, object]) -> list[LabelIng
             continue
         amount, unit = _amount_and_unit(row)
         records.append(
-            LabelIngredientRecord(
-                product_id=product_id,
-                ingredient=name.strip()[:MAX_INGREDIENT_LENGTH],
-                amount=amount,
-                unit=unit,
-            )
+            build_ingredient_record(product_id, name.strip()[:MAX_INGREDIENT_LENGTH], amount, unit)
         )
     return records
 

@@ -30,8 +30,10 @@ class FactCheckRecord:
 class LabelIngredientRecord:
     product_id: str
     ingredient: str  # <= 255 chars, non-empty
-    amount: float | None  # non-negative when present
-    unit: str | None  # <= 50 chars when present
+    amount: float | None  # non-negative when present; null for NP or absent
+    unit: str | None  # <= 50 chars when present; null for NP or absent
+    unit_raw: str | None  # unit string as the API gave it ("NP" included); null if none
+    amount_disclosed: bool  # False only when the API unit is "NP"
 
 
 @dataclass(frozen=True)

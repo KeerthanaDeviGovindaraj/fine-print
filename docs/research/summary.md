@@ -1,6 +1,6 @@
 # User research: findings
 
-**Posts analyzed:** N · **Sources:** Reddit (N), app reviews (N), fact-checks (N) · **Date:** YYYY-MM-DD
+**Posts analyzed:** N · **Sources:** forum threads (N), app reviews (N), fact-checks (N) · **Date:** YYYY-MM-DD
 
 ## Top frustrations
 

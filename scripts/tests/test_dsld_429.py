@@ -83,7 +83,28 @@ def test_dsld_429_then_200(raw_dir: Path, licenses_yaml: Path, monkeypatch) -> N
     lines = (raw_dir / OUTPUT_FILENAME).read_text(encoding="utf-8").splitlines()
     records = [json.loads(line) for line in lines]
     assert records == [
-        {"product_id": "900001", "ingredient": "Vitamin D3", "amount": 50.0, "unit": "mcg"},
-        {"product_id": "900001", "ingredient": "Cholecalciferol", "amount": None, "unit": None},
-        {"product_id": "900002", "ingredient": "Magnesium", "amount": 200.0, "unit": "mg"},
+        {
+            "product_id": "900001",
+            "ingredient": "Vitamin D3",
+            "amount": 50.0,
+            "unit": "mcg",
+            "unit_raw": "mcg",
+            "amount_disclosed": True,
+        },
+        {
+            "product_id": "900001",
+            "ingredient": "Cholecalciferol",
+            "amount": None,
+            "unit": None,
+            "unit_raw": None,
+            "amount_disclosed": True,
+        },
+        {
+            "product_id": "900002",
+            "ingredient": "Magnesium",
+            "amount": 200.0,
+            "unit": "mg",
+            "unit_raw": "mg",
+            "amount_disclosed": True,
+        },
     ]
