@@ -47,5 +47,33 @@ jobs:
         if: hashFiles('frontend/package.json') == ''
         run: echo "No frontend yet; skipping."
 
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        if: hashFiles('scripts/pyproject.toml') != ''
+        working-directory: scripts
+        run: pip install -e ".[dev]"
+      - name: Lint
+        if: hashFiles('scripts/pyproject.toml') != ''
+        working-directory: scripts
+        run: ruff check .
+      - name: Format check
+        if: hashFiles('scripts/pyproject.toml') != ''
+        working-directory: scripts
+        run: ruff format --check .
+      - name: Test
+        if: hashFiles('scripts/pyproject.toml') != ''
+        working-directory: scripts
+        run: pytest --durations=10
+      - name: Skip note
+        if: hashFiles('scripts/pyproject.toml') == ''
+        run: echo "No scripts project yet; skipping."
+
   # Evaluation gate (added with Kiro spec 7): runs the 40-claim subset
   # and fails if accuracy drops more than 2 points against main.

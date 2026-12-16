@@ -108,7 +108,7 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
     - File: `scripts/tests/test_configs.py` with `test_topic_config_validation` (missing topic, duplicate, unknown topic, empty list, 201 keywords, empty keyword), `test_topic_tagger_examples` (all Req 3.9 examples, plus swapped topic order), and license config error cases
     - _Requirements: 3.2, 3.7, 3.9, 12.3, 12.10, 12.20_
 
-- [ ] 5. Checkpoint - Ensure all tests pass
+- [x] 5. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 - [x] 6. Dataset loaders
@@ -220,23 +220,23 @@ Implementation language is Python 3.12 (as in the design). The work builds the `
     - `test_sampler_carries_label_source`: `derived` for SciFact, `verbatim` for PUBHEALTH, HealthVer and `fact_check_api` Candidate records
     - _Requirements: 10.1 to 10.23, 12.7, 12.12, 12.13, 12.19, 12.20, 12.26, 12.27, 12.28_
 
-- [ ] 11. Checkpoint - Ensure all tests pass
+- [x] 11. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 12. Cross-script tests and CI
-  - [ ]* 12.1 Write cross-script example tests
+- [x] 12. Cross-script tests and CI
+  - [x]* 12.1 Write cross-script example tests
     - File: `scripts/tests/test_cross_script.py` with `test_rerun_after_config_change`, `test_collection_scripts_succeed_with_invalid_topic_config`, `test_license_missing_for_each_source` (one per loader and client: exit code, named source, 0 requests, 0 records, then manifest values with the entry present), `test_no_identity_or_media_fields_in_outputs`, `test_exact_field_sets` (six Claim_Record fields, five Fact_Check_Record fields, six Label_Ingredient_Record fields including `unit_raw` and `amount_disclosed`)
     - _Requirements: 1.4, 3.8, 8.1, 8.2, 8.8, 8.9, 11.1, 11.2, 11.3, 11.4, 11.8, 12.11, 12.13, 12.18, 12.20_
 
-  - [ ] 12.2 Add the `scripts` job to `.github/workflows/ci.yml`
+  - [x] 12.2 Add the `scripts` job to `.github/workflows/ci.yml`
     - Append the job from the design under `jobs:` (ubuntu-latest, 10-minute timeout, checkout, Python 3.12, install, `ruff check .`, `ruff format --check .`, `pytest --durations=10`, all with `working-directory: scripts` and `hashFiles('scripts/pyproject.toml')` guards, plus the Skip note step); set no credentials; leave existing jobs untouched
     - _Requirements: 12.1, 12.9_
 
-  - [ ] 12.3 Write the idempotent rerun test for every script (required)
+  - [x] 12.3 Write the idempotent rerun test for every script (required)
     - File: `scripts/tests/test_idempotent_rerun.py` with `test_every_script_idempotent_rerun`: run each loader, client (the Reddit client with `--enable` or called directly) and the Sampler twice against recorded fixtures and assert the second run adds no records and leaves output files byte-identical; requires every script (tasks 6.2, 7.1, 8.1, 9.1, 10.1) to be implemented
     - _Requirements: 8.3, 8.4, 8.5, 12.5_
 
-- [ ] 13. Final checkpoint - Ensure all tests pass
+- [x] 13. Final checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ## Notes

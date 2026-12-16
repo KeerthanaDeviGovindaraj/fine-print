@@ -664,6 +664,100 @@
         "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
         "timestamp": 1796079235564
       }
+    ],
+    "12.3 Write the idempotent rerun test for every script (required)": [
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797439814515
+      },
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797439854076
+      },
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797439858279
+      },
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797439880303
+      },
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797439882909
+      },
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797439974149
+      }
+    ],
+    "12.2 Add the `scripts` job to `.github/workflows/ci.yml`": [
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797439823182
+      },
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797439868870
+      },
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797439978095
+      },
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797440042035
+      }
+    ],
+    "12. Cross-script tests and CI": [
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797440042104
+      }
+    ],
+    "12.1 Write cross-script example tests": [
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797440043080
+      },
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797440459504
+      }
+    ],
+    "5. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797440482163
+      }
+    ],
+    "11. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797440483732
+      }
+    ],
+    "13. Final checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "1b472602-5e4c-4184-b0e7-1d2d4d9635ed",
+        "chatSessionId": "sess_a8d8a72d-1b21-4e01-885f-ee3b5e671c9a",
+        "timestamp": 1797440484804
+      }
     ]
   }
 }

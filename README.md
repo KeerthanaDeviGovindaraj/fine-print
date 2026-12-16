@@ -51,6 +51,25 @@ cp .env.example .env      # add your API keys
 docker compose up         # Postgres + API + frontend
 ```
 
+## Data collection
+
+The collection scripts in `scripts/collect/` build the raw data for the evidence corpus and the benchmark. Output is JSONL under `data/raw/` (gitignored), with a `license_manifest.jsonl` recording each source's license and checksum. Re-running a script skips records it already has.
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+cd scripts && pip install -e ".[dev]"
+pytest                                   # offline tests, no network
+
+python -m collect.scifact                # SciFact
+python -m collect.pubhealth              # PUBHEALTH (or --from-file PUBHEALTH.zip)
+python -m collect.healthver              # HealthVer (train, dev, test)
+python -m collect.dsld --query melatonin # NIH DSLD labels, no key needed
+python -m collect.fact_check --term supplement --max-pages 1   # needs GOOGLE_FACT_CHECK_API_KEY
+python -m collect.sampler                # stratified 160-claim benchmark candidate set
+```
+
+API keys come from environment variables only (see `.env.example`). Licenses are set by hand in `config/licenses.yaml`, topics in `config/topics.yaml` and verdict categories in `config/verdicts.yaml`; the sampler reads all three at run time, so editing them needs no re-collection. The Reddit client is disabled by default because Reddit's Data API requires manual approval ([ADR 0005](docs/decisions/0005-reddit-api-unavailable.md)); user research is done manually instead.
+
 ## Docs
 
 | Doc | What's in it |
